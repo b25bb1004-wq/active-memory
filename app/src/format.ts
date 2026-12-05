@@ -89,24 +89,43 @@ export function groupConnections(edges: ReadonlyArray<Edge>): GroupedConnection[
   );
 }
 
-export function formatLearnedToast(
+export interface LearnedUpdate {
+  other: number;
+  otherTitle: string;
+  count: number;
+  weight: number;
+}
+
+export function findLearnedUpdates(
   before: ReadonlyArray<Edge>,
   after: ReadonlyArray<Edge>,
-  currentTitle: string,
-): string | null {
+): LearnedUpdate[] {
   const prevCounts = new Map<number, number>();
   for (const edge of before) {
     if (edge.kind === "hebb") {
       prevCounts.set(edge.other, edge.count);
     }
   }
-  const changed = after.filter(
-    (edge) => edge.kind === "hebb" && edge.count > (prevCounts.get(edge.other) ?? 0),
-  );
+  return after
+    .filter((edge) => edge.kind === "hebb" && edge.count > (prevCounts.get(edge.other) ?? 0))
+    .map((edge) => ({
+      other: edge.other,
+      otherTitle: edge.other_title,
+      count: edge.count,
+      weight: edge.weight,
+    }));
+}
+
+export function formatLearnedToast(
+  before: ReadonlyArray<Edge>,
+  after: ReadonlyArray<Edge>,
+  currentTitle: string,
+): string | null {
+  const changed = findLearnedUpdates(before, after);
   if (changed.length === 0) return null;
   if (changed.length === 1) {
     const e = changed[0];
-    return `Learned: ${currentTitle} \u2194 ${e.other_title} (used together ${e.count}x)`;
+    return `${currentTitle} \u2194 ${e.otherTitle}, used together ${e.count}x`;
   }
   return `Learned ${changed.length} links from this session`;
 }

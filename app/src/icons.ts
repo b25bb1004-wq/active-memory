@@ -21,7 +21,9 @@ export type IconName =
   | "network"
   | "info"
   | "minus"
-  | "maximize";
+  | "maximize"
+  | "spark"
+  | "arrowRight";
 
 type ShapeDef =
   | ["path", string]
@@ -140,6 +142,16 @@ const ICONS: Record<IconName, ShapeDef[]> = {
     ["polyline", "9 21 3 21 3 15"],
     ["line", 21, 3, 14, 10],
     ["line", 3, 21, 10, 14],
+  ],
+  spark: [
+    [
+      "path",
+      "M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6Z",
+    ],
+  ],
+  arrowRight: [
+    ["line", 5, 12, 19, 12],
+    ["polyline", "13 6 19 12 13 18"],
   ],
 };
 

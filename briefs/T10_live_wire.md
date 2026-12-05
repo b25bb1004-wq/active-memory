@@ -1,0 +1,35 @@
+# Task T10 for Gemini Neon: "Live wire" visual redesign
+
+The operator looked at the app and said it "looks like Microsoft from early 2000s" and asked for "more dynamic". They picked the "Live wire" direction: keep the three panes and all behaviour, rebuild the look to modern pro-tool quality (think Linear or Raycast), and add motion that shows the product's mechanism. The old rules "flat, 1 px borders everywhere, calm" are withdrawn: they caused the dated look.
+
+Read `AGENTS.md` first. Files you may edit: `app/index.html`, `app/src/**`, `app/tests/**`. No backend changes, no new npm or cargo dependencies, no network fonts or assets. Every shell command in the foreground. Read and write only files inside this repo: anything outside it (system font folders, your home folder, other projects) is auto-denied in headless mode and ends your run with no output. Claude already verified that Segoe UI Variable is installed (C:\Windows\Fonts\SegUIVar.ttf); do not check it.
+
+## Keep (Claude's acceptance driver uses these)
+All T9/T9b behaviour, and these ids and classes: btn-new, btn-import, btn-resync, btn-connect, btn-graph, stats-line, search-input, memory-list (rows are `#memory-list button`), read-content, read-title, read-body, btn-edit, edit-content, editor-title, editor-body, btn-save, connections-list, recall-list, recall-context, status-toast, session-trail, session-trail-chips, unsaved-banner, btn-guard-discard, graph-view, graph-svg, graph-meta, btn-graph-around, btn-graph-most-used, btn-graph-fit, `.wikilink[data-title]`, `.graph-node[aria-label]`.
+
+## Look
+- **Type:** `font-family: "Segoe UI Variable Text", "Segoe UI Variable Display", -apple-system, "SF Pro Text", system-ui, sans-serif` (headings use the Display cut). Reading body 16.5px, line-height 1.7, max width 68ch, centred in the pane. Note title 30px, weight 650, letter-spacing -0.02em. Meta lines (uses, updated, file) in the sans with `font-variant-numeric: tabular-nums`, not monospace.
+- **Surfaces, not boxes:** the window background is `--bg`; the three panes are floating surfaces with 10px gutters from each other and the window edge, radius 14. No 1px borders around panes, cards, rows or chips. Separate with surface colour, shadow and spacing. Hairline dividers only where needed, at 6 percent opacity. Inputs get a border only on focus.
+  - Light: bg #F4F5F7, surface #FFFFFF, surface-2 #F7F8FA, shadow `0 1px 2px rgba(16,24,40,.06), 0 6px 20px rgba(16,24,40,.06)`, text #111827, muted #4B5563, accent text #0F766E, accent fill/line #14B8A6.
+  - Dark: bg #0B0D12, surface #13161D, surface-2 #1A1E27, shadow `0 10px 30px rgba(0,0,0,.35)` plus inset `0 1px 0 rgba(255,255,255,.045)` top highlight, text #E8EAED, muted #9AA3AF, accent text #5EEAD4, accent fill/line #2DD4BF.
+  - All text at least 4.5:1 on its surface. No purple, no gradients on text, no glow halos.
+- **Top bar:** logo and name on the left; in the centre a wide field "Search or jump to…  Ctrl+K" that opens the command palette; on the right a primary "New" button (accent fill) and 36px ghost icon buttons with tooltips and aria-labels for Graph (keeps aria-pressed), Import folder, Re-sync, Connect AI. Move the stats line to a quiet footer of the left pane.
+- **Command palette (new):** Ctrl+K or clicking the top field. A centred 640px panel over a dimmed, 6px-blurred backdrop. Results grouped "Memories" (from `api.search`) and "Actions" (New memory, Import folder, Re-sync, Connect AI, Graph view). Arrow keys, Enter, Esc, focus trapped while open, focus returned on close. Put the action filtering in a pure function in `app/src/palette.ts` with a test.
+- **Left list:** soft rows (radius 10, hover surface-2). The active row has an accent pill on its left edge that slides between rows when the selection changes. The left filter box stays (it is the non-visual path).
+- **Reading view:** wikilinks are inline accent text with a 1.5px underline (offset 3px) and a tinted background on hover, no pill boxes. Hover or focus a wikilink for 350 ms to show a preview card (title plus the first 160 characters through `plainSnippet`) under the link; Esc, blur or mouse-out hides it.
+- **Comes to mind:** reason chips become quiet text tags with small icons (link icon = Linked, spark = Used together, arrow = Via X). Cards are borderless raised surfaces.
+
+## Motion (it must mean something)
+Put the helpers in `app/src/motion.ts`: `motionOK()` (false under `prefers-reduced-motion: reduce`) and a pure `springEasing(stiffness, damping, mass = 1): string` returning a CSS `linear(...)` easing, used with `element.animate`. Test it: starts at 0, ends at 1, and the presets the UI uses overshoot by no more than 2 percent. Animate only transform, opacity and SVG stroke-dashoffset. No looping animations anywhere.
+1. **Mini live graph** (new, top of the Comes to mind pane, about 170px tall, at most 12 nodes): the open note in the centre, its suggestions around it, closer for higher activation, edges styled by reason (linked muted, learned accent). When a note opens, a short pulse travels from the centre along each edge, staggered by rank (about 40 ms each), and each node grows from 0.6 to 1 as its pulse arrives. Under 700 ms in total. Clicking a node opens it.
+2. **Cards:** enter with a 50 ms stagger (300 ms, rise 10px plus fade, ease-out, no overshoot). When the ranking changes while the same note stays open (after `mark_used` or a `data_version` refresh), animate cards to their new places with FLIP and animate the bar widths.
+3. **Learned toast:** slides up from the bottom centre with a spring, shows two dots joined by a line that draws itself (400 ms), and the text "Jaipur ↔ Budget, used together 2x". At the same moment the matching edge draws itself in the mini graph.
+4. **Session trail:** chips are joined by a thin connector line; a new chip slides in from the right.
+5. **Note switch:** the centre content fades and rises 8px over 220 ms (View Transitions API when present, else `element.animate`).
+6. **Graph view:** on entering, nodes travel from the centre to their positions (450 ms ease-out, staggered by distance). Hovering or focusing a node dims everything except it and its neighbours to 25 percent (150 ms).
+7. **Micro:** buttons scale to .97 on press (80 ms); hover transitions 120 to 160 ms on colour and background only; a 2px accent focus ring with a 2px offset on every focusable element.
+
+Under reduced motion every item above shows its final state at once and nothing animates. Claude will check that `document.getAnimations().length` is 0 after opening a note with reduced motion emulated.
+
+## Done means
+`tools/suit.cmd apptest` passes (with the new motion and palette tests) and `tools/suit.cmd app` passes. Extend `src/mock.ts` if needed so the browser preview still runs. Report at most 10 lines. Claude will judge the real app: screenshots in light and dark, frames captured during a note switch to confirm the pulse and stagger, the palette by keyboard, and the reduced-motion check.

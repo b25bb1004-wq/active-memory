@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatLearnedToast, groupConnections } from "../src/format.ts";
+import { findLearnedUpdates, formatLearnedToast, groupConnections } from "../src/format.ts";
 
 test("groupConnections merges linked and learned edges for the same neighbor", () => {
   const edges = [
@@ -38,8 +38,11 @@ test("formatLearnedToast formats single and multi-edge learning updates", () => 
   ];
   assert.equal(
     formatLearnedToast(before, afterOne, "Note A"),
-    "Learned: Note A ↔ Note B (used together 2x)",
+    "Note A ↔ Note B, used together 2x",
   );
+  assert.deepEqual(findLearnedUpdates(before, afterOne), [
+    { other: 2, otherTitle: "Note B", count: 2, weight: 0.36 },
+  ]);
 
   // Multiple learned edges added/updated at once
   const afterMany = [

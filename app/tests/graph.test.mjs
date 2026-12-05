@@ -4,8 +4,10 @@ import {
   computeFitTransform,
   estimateLabelHalfWidth,
   layoutGraph,
+  layoutMiniGraph,
   MAX_NODE_RADIUS,
   MIN_NODE_RADIUS,
+  MINI_GRAPH_MAX_NODES,
   nodeRadius,
   selectVisibleLabelIds,
   truncateGraphLabel,
@@ -285,5 +287,91 @@ test("computeFitTransform fills ~85% of stage without clipping labels on two unc
   assert.ok(
     fillFraction >= 0.8 && fillFraction <= 0.88,
     `expected Fit to fill ~85% of stage, got ${(fillFraction * 100).toFixed(1)}%`,
+  );
+});
+
+test("layoutMiniGraph caps at 12 nodes total and places higher-activation nodes closer to centre", () => {
+  const suggestions = Array.from({ length: 15 }, (_, idx) => ({
+    id: idx + 10,
+    title: `Related ${idx + 1}`,
+    activation: 1 / (idx + 1),
+    edgeKind: idx % 2 === 0 ? "learned" : "linked",
+  }));
+
+  const layout = layoutMiniGraph({ id: 1, title: "Open note" }, suggestions, 300, 170);
+  assert.equal(layout.nodes.length, MINI_GRAPH_MAX_NODES - 1);
+  assert.equal(layout.center.x, 150);
+  assert.equal(layout.center.y, 85);
+
+  for (const node of layout.nodes) {
+    assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y));
+    assert.ok(node.x > 10 && node.x < 290, `x out of bounds: ${node.x}`);
+    assert.ok(node.y > 10 && node.y < 160, `y out of bounds: ${node.y}`);
+    assert.ok(node.distance > 18, `node too close to centre: ${node.distance}`);
+  }
+
+  // Compare normalised elliptical radial fraction: strongest suggestion sits strictly closer than weakest.
+  const first = layout.nodes[0];
+  const last = layout.nodes[layout.nodes.length - 1];
+  const normR = (n) => Math.hypot((n.x - layout.cx) / 114, (n.y - layout.cy) / 63);
+  assert.ok(
+    normR(first) < normR(last),
+    `expected highest activation (${normR(first).toFixed(3)}) closer than lowest (${normR(last).toFixed(3)})`,
+  );
+});
+
+test("layoutMiniGraph spaces 7 suggestions at 296x170 with >= 30px pairwise and >= 28px centre clearance", () => {
+  const cases = [
+    [
+      { id: 101, title: "Hebbian co-activation", activation: 0.92, edgeKind: "learned" },
+      { id: 102, title: "SQLite FTS5 ranking", activation: 0.78, edgeKind: "linked" },
+      { id: 103, title: "Session dwell timer", activation: 0.64, edgeKind: "learned" },
+      { id: 104, title: "WAL concurrency checklist", activation: 0.51, edgeKind: "linked" },
+      { id: 105, title: "MCP stdio protocol", activation: 0.39, edgeKind: "learned" },
+      { id: 106, title: "Obsidian wikilink import", activation: 0.27, edgeKind: "via" },
+      { id: 107, title: "Git co-change benchmark", activation: 0.16, edgeKind: "via" },
+    ],
+    // Tied activations are the tightest radial case because all nodes sit near the inner orbit.
+    Array.from({ length: 7 }, (_, idx) => ({
+      id: 201 + idx,
+      title: `Equal ${idx + 1}`,
+      activation: 0.5,
+      edgeKind: idx % 2 === 0 ? "learned" : "linked",
+    })),
+  ];
+
+  for (const suggestions of cases) {
+    const layout = layoutMiniGraph({ id: 1, title: "Open note" }, suggestions, 296, 170);
+    assert.equal(layout.nodes.length, 7);
+
+    for (const node of layout.nodes) {
+      const centreDist = Math.hypot(node.x - layout.cx, node.y - layout.cy);
+      assert.ok(
+        centreDist >= 28,
+        `node ${node.id} too close to centre: ${centreDist.toFixed(1)}px`,
+      );
+    }
+
+    for (let i = 0; i < layout.nodes.length; i += 1) {
+      for (let j = i + 1; j < layout.nodes.length; j += 1) {
+        const a = layout.nodes[i];
+        const b = layout.nodes[j];
+        const pairDist = Math.hypot(a.x - b.x, a.y - b.y);
+        assert.ok(
+          pairDist >= 30,
+          `nodes ${a.id} and ${b.id} too close: ${pairDist.toFixed(1)}px`,
+        );
+      }
+    }
+
+    assert.ok(layout.nodes.some((n) => n.x < layout.cx - 20), "expected nodes on left half");
+    assert.ok(layout.nodes.some((n) => n.x > layout.cx + 20), "expected nodes on right half");
+  }
+
+  const graded = layoutMiniGraph({ id: 1, title: "Open note" }, cases[0], 296, 170);
+  const normR = (n) => Math.hypot((n.x - graded.cx) / 104, (n.y - graded.cy) / 59);
+  assert.ok(
+    normR(graded.nodes[0]) < normR(graded.nodes[graded.nodes.length - 1]),
+    "expected higher activation closer than lower activation",
   );
 });

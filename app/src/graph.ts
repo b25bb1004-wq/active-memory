@@ -781,3 +781,108 @@ export function computeFitTransform(
     scale,
   };
 }
+
+export type MiniEdgeKind = "learned" | "linked" | "via";
+
+export interface MiniGraphInput {
+  id: number;
+  title: string;
+  activation: number;
+  edgeKind: MiniEdgeKind;
+}
+
+export interface MiniGraphNode {
+  id: number;
+  title: string;
+  x: number;
+  y: number;
+  radius: number;
+  rank: number;
+  activation: number;
+  edgeKind: MiniEdgeKind | null;
+  distance: number;
+}
+
+export interface MiniGraphLayout {
+  width: number;
+  height: number;
+  cx: number;
+  cy: number;
+  center: MiniGraphNode;
+  nodes: MiniGraphNode[];
+}
+
+export const MINI_GRAPH_MAX_NODES = 12;
+
+/**
+ * Radial layout for the right-pane mini live graph: the open note at the centre
+ * and up to 11 suggestions orbiting around it, closer for higher activation.
+ */
+export function layoutMiniGraph(
+  center: { id: number; title: string },
+  suggestions: ReadonlyArray<MiniGraphInput>,
+  width = 296,
+  height = 170,
+): MiniGraphLayout {
+  const safeW = Number.isFinite(width) && width > 80 ? width : 296;
+  const safeH = Number.isFinite(height) && height > 80 ? height : 170;
+  const cx = safeW / 2;
+  const cy = safeH / 2;
+
+  const capped = suggestions.slice(0, MINI_GRAPH_MAX_NODES - 1);
+  const maxAct = capped.reduce((acc, s) => Math.max(acc, s.activation), 0);
+
+  const minRx = Math.min(44, safeW * 0.2);
+  const maxRx = Math.max(minRx + 8, safeW / 2 - 44);
+  const minRy = Math.min(30, safeH * 0.22);
+  const maxRy = Math.max(minRy + 6, safeH / 2 - 26);
+
+  const k = capped.length;
+  // Offset starting angle away from exact top/bottom so the first label sits cleanly in open space.
+  const angleOffset = -Math.PI / 2 + 0.44;
+
+  const nodes: MiniGraphNode[] = capped.map((item, rank) => {
+    const norm = maxAct > 0 ? Math.max(0, Math.min(1, item.activation / maxAct)) : 0;
+    const rankFrac = k > 1 ? rank / (k - 1) : 0;
+    const distBlend = 0.8 * (1 - norm) + 0.2 * rankFrac;
+    const radialBlend = 0.45 + 0.55 * distBlend;
+    const rx = minRx + (maxRx - minRx) * radialBlend;
+    const ry = minRy + (maxRy - minRy) * radialBlend;
+    // Golden-angle step keeps consecutive top ranks spread across both halves instead of clumping.
+    const angle = angleOffset + rank * 2.39996;
+    const x = cx + Math.cos(angle) * rx;
+    const y = cy + Math.sin(angle) * ry;
+    const distance = Math.hypot(x - cx, y - cy);
+    const radius = 4.5 + norm * 3.0;
+    return {
+      id: item.id,
+      title: item.title,
+      x,
+      y,
+      radius,
+      rank,
+      activation: item.activation,
+      edgeKind: item.edgeKind,
+      distance,
+    };
+  });
+
+  return {
+    width: safeW,
+    height: safeH,
+    cx,
+    cy,
+    center: {
+      id: center.id,
+      title: center.title,
+      x: cx,
+      y: cy,
+      radius: 8,
+      rank: -1,
+      activation: 1,
+      edgeKind: null,
+      distance: 0,
+    },
+    nodes,
+  };
+}

@@ -24,6 +24,7 @@ Two co-CTOs build Active Memory: Claude (plans the core, builds amem-core and am
 - `tools/suit.cmd mcp`: fmt + clippy (warnings are errors) + tests for amem-mcp. This is the MCP gate.
 - `tools/suit.cmd smoke`: builds amem-mcp and runs `scripts/mcp_smoke.py` (a scripted stdio session).
 - `tools/suit.cmd app`: npm install + `npm run build` in app/ + clippy on the Tauri crate. This is the app gate.
+- `tools/suit.cmd apptest`: runs the frontend unit tests (`node --test app/tests/`; tests are `.test.mjs` files that may import `../src/*.ts`, Node strips the types).
 - `tools/suit.cmd tauri-info`: prints the Tauri environment (`npm run tauri info`).
 
 ## Skills

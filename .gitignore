@@ -7,3 +7,6 @@ data/
 *.db-shm
 results/raw/
 app/src-tauri/binaries/
+briefs/*.out
+briefs/*.log
+briefs/*.err

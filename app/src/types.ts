@@ -75,3 +75,21 @@ export interface McpConfig {
   claude_code: string;
   cursor: string;
 }
+
+export interface GraphNode {
+  id: number;
+  title: string;
+  uses: number;
+}
+
+export interface GraphEdge {
+  a: number;
+  b: number;
+  kind: "linked" | "learned";
+  weight: number;
+}
+
+export interface GraphData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}

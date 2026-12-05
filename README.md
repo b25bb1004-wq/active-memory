@@ -4,6 +4,8 @@ A local memory for you and your AI. Open a note and related notes come to mind o
 
 ![Active Memory, light theme](docs/screenshots/app_light.png)
 
+![Graph view: linked notes in grey, links learned from use in teal](docs/screenshots/graph_light.png)
+
 - **Desktop app** (Windows, Tauri v2): search on the left, the open memory in the middle, *Comes to mind* on the right with activation bars and reasons ("Used together 4x with X", "Linked from X"). Import an Obsidian or markdown folder; `[[wikilinks]]` become links.
 - **MCP server** (`amem-mcp`): Claude Desktop, Claude Code or Cursor can search, open, add and link memories. What the AI opens counts as use, so you and your assistant train the same memory.
 - **Local only**: one SQLite file, full-text search, no network, no account.

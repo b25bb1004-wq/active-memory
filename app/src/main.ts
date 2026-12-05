@@ -2,14 +2,27 @@ import { api, pickDirectory } from "./api";
 import {
   basename,
   formatImportSummary,
+  formatLearnedToast,
   formatReason,
   formatRelativeTime,
   formatStats,
   formatWeight,
+  groupConnections,
 } from "./format";
+import {
+  computeFitTransform,
+  layoutGraph,
+  selectVisibleLabelIds,
+  truncateGraphLabel,
+  type FitTransform,
+  type GraphLayout,
+  type Point,
+} from "./graph";
 import { createIcon, type IconName } from "./icons";
+import { plainSnippet, renderMarkdown } from "./markdown";
 import type {
   Edge,
+  GraphData,
   Hit,
   McpConfig,
   Memory,
@@ -18,14 +31,47 @@ import type {
   Suggestion,
 } from "./types";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
 const SEARCH_DEBOUNCE_MS = 150;
 const DWELL_USE_MS = 5000;
 const POLL_INTERVAL_MS = 1500;
+const TRAIL_STALE_CHECK_MS = 30_000;
+const SESSION_WINDOW_MS = 30 * 60 * 1000;
 const RECENT_LIMIT = 60;
 const SEARCH_LIMIT = 30;
 const RECALL_LIMIT = 8;
+const GRAPH_LIMIT = 120;
+const GRAPH_MIN_SCALE = 0.15;
+const GRAPH_FIT_MAX_SCALE = 3.0;
+const GRAPH_MAX_SCALE = 4.0;
 
 type ListMode = "recent" | "search";
+type EditorMode = "read" | "edit";
+type GraphScope = "around" | "most_used";
+
+interface SessionTrailEntry {
+  id: number;
+  title: string;
+  usedAt: number;
+}
+
+type GraphTransform = FitTransform;
+
+interface RenderedGraphEdge {
+  line: SVGLineElement;
+  p1: Point;
+  p2: Point;
+  dualOffset: number;
+}
+
+interface RenderedGraphNode {
+  id: number;
+  x: number;
+  y: number;
+  g: SVGGElement;
+  label: SVGTextElement;
+  isLabeled: boolean;
+}
 
 interface AppModel {
   mode: ListMode;
@@ -35,11 +81,14 @@ interface AppModel {
   activeListIndex: number;
   openMemory: Memory | null;
   isNewDraft: boolean;
+  editorMode: EditorMode;
   savedTitle: string;
   savedBody: string;
   markedUsedForOpen: boolean;
   neighbors: Edge[];
+  neighborsForId: number | null;
   suggestions: Suggestion[];
+  sessionTrail: SessionTrailEntry[];
   stats: Stats | null;
   lastImportDir: string | null;
   lastDataVersion: number | null;
@@ -47,6 +96,13 @@ interface AppModel {
   linkPickerOpen: boolean;
   pendingNavigation: (() => void) | null;
   lastModalTrigger: HTMLElement | null;
+  graphOpen: boolean;
+  graphScope: GraphScope;
+  graphFocusId: number | null;
+  graphData: GraphData | null;
+  graphLayout: GraphLayout | null;
+  graphPositions: Map<number, Point>;
+  graphTransform: GraphTransform;
 }
 
 const state: AppModel = {
@@ -57,11 +113,14 @@ const state: AppModel = {
   activeListIndex: -1,
   openMemory: null,
   isNewDraft: false,
+  editorMode: "read",
   savedTitle: "",
   savedBody: "",
   markedUsedForOpen: false,
   neighbors: [],
+  neighborsForId: null,
   suggestions: [],
+  sessionTrail: [],
   stats: null,
   lastImportDir: null,
   lastDataVersion: null,
@@ -69,6 +128,13 @@ const state: AppModel = {
   linkPickerOpen: false,
   pendingNavigation: null,
   lastModalTrigger: null,
+  graphOpen: false,
+  graphScope: "most_used",
+  graphFocusId: null,
+  graphData: null,
+  graphLayout: null,
+  graphPositions: new Map(),
+  graphTransform: { tx: 0, ty: 0, scale: 1 },
 };
 
 let searchTimer: number | null = null;
@@ -77,6 +143,11 @@ let toastTimer: number | null = null;
 let polling = false;
 let searchSeq = 0;
 let openSeq = 0;
+let graphSeq = 0;
+let panState: { pointerId: number; lastX: number; lastY: number } | null = null;
+let renderedGraphEdges: RenderedGraphEdge[] = [];
+let renderedGraphNodes: RenderedGraphNode[] = [];
+let lastRenderedGraphScale = 1;
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -86,12 +157,21 @@ function byId<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+function bySvgId<T extends SVGElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(`Missing required SVG element #${id}`);
+  }
+  return el as unknown as T;
+}
+
 const dom = {
   brandIcon: byId<HTMLElement>("brand-icon"),
   btnNew: byId<HTMLButtonElement>("btn-new"),
   btnImport: byId<HTMLButtonElement>("btn-import"),
   btnResync: byId<HTMLButtonElement>("btn-resync"),
   btnConnect: byId<HTMLButtonElement>("btn-connect"),
+  btnGraph: byId<HTMLButtonElement>("btn-graph"),
   statsLine: byId<HTMLElement>("stats-line"),
   btnToggleRecall: byId<HTMLButtonElement>("btn-toggle-recall"),
   recallToggleCount: byId<HTMLElement>("recall-toggle-count"),
@@ -105,6 +185,9 @@ const dom = {
   listEmpty: byId<HTMLElement>("list-empty"),
   leftStats: byId<HTMLElement>("left-stats"),
 
+  sessionTrail: byId<HTMLElement>("session-trail"),
+  sessionTrailChips: byId<HTMLElement>("session-trail-chips"),
+
   emptyState: byId<HTMLElement>("empty-state"),
   emptyImport: byId<HTMLButtonElement>("empty-import"),
   emptyNew: byId<HTMLButtonElement>("empty-new"),
@@ -117,12 +200,19 @@ const dom = {
   btnGuardCancel: byId<HTMLButtonElement>("btn-guard-cancel"),
   editorMeta: byId<HTMLElement>("editor-meta"),
   unsavedMarker: byId<HTMLElement>("unsaved-marker"),
+  btnEdit: byId<HTMLButtonElement>("btn-edit"),
   btnSave: byId<HTMLButtonElement>("btn-save"),
+  btnCancelEdit: byId<HTMLButtonElement>("btn-cancel-edit"),
   btnDiscardDraft: byId<HTMLButtonElement>("btn-discard-draft"),
   btnDelete: byId<HTMLButtonElement>("btn-delete"),
   deleteConfirm: byId<HTMLElement>("delete-confirm"),
   btnDeleteConfirm: byId<HTMLButtonElement>("btn-delete-confirm"),
   btnDeleteCancel: byId<HTMLButtonElement>("btn-delete-cancel"),
+  readContent: byId<HTMLElement>("read-content"),
+  readTitle: byId<HTMLElement>("read-title"),
+  readBody: byId<HTMLElement>("read-body"),
+  readEmpty: byId<HTMLElement>("read-empty"),
+  editContent: byId<HTMLElement>("edit-content"),
   editorTitle: byId<HTMLInputElement>("editor-title"),
   editorBodyWrap: byId<HTMLElement>("editor-body-wrap"),
   editorBody: byId<HTMLTextAreaElement>("editor-body"),
@@ -136,6 +226,18 @@ const dom = {
   linkCandidates: byId<HTMLUListElement>("link-candidates"),
   connectionsList: byId<HTMLUListElement>("connections-list"),
   connectionsEmpty: byId<HTMLElement>("connections-empty"),
+
+  graphView: byId<HTMLElement>("graph-view"),
+  btnGraphAround: byId<HTMLButtonElement>("btn-graph-around"),
+  btnGraphMostUsed: byId<HTMLButtonElement>("btn-graph-most-used"),
+  graphMeta: byId<HTMLElement>("graph-meta"),
+  btnGraphZoomOut: byId<HTMLButtonElement>("btn-graph-zoom-out"),
+  btnGraphZoomIn: byId<HTMLButtonElement>("btn-graph-zoom-in"),
+  btnGraphFit: byId<HTMLButtonElement>("btn-graph-fit"),
+  graphSvg: bySvgId<SVGSVGElement>("graph-svg"),
+  graphViewport: bySvgId<SVGGElement>("graph-viewport"),
+  graphEmpty: byId<HTMLElement>("graph-empty"),
+  graphHint: byId<HTMLElement>("graph-hint"),
 
   recallBackdrop: byId<HTMLElement>("recall-backdrop"),
   recallPane: byId<HTMLElement>("recall-pane"),
@@ -162,12 +264,18 @@ function mountStaticIcons(): void {
   dom.btnCloseLinkPicker.appendChild(createIcon("x", 14));
   dom.btnCloseRecall.appendChild(createIcon("x", 16));
   dom.btnCloseModal.appendChild(createIcon("x", 16));
+  dom.btnGraphZoomOut.appendChild(createIcon("minus", 14));
+  dom.btnGraphZoomIn.appendChild(createIcon("plus", 14));
 
   const holders = Array.from(document.querySelectorAll<HTMLElement>("[data-icon]"));
   for (const holder of holders) {
     const name = holder.dataset.icon as IconName | undefined;
     if (!name) continue;
-    const size = holder.classList.contains("action-card-icon") ? 20 : 15;
+    const size = holder.classList.contains("action-card-icon")
+      ? 20
+      : holder.classList.contains("session-trail-info")
+        ? 13
+        : 15;
     holder.appendChild(createIcon(name, size));
   }
 }
@@ -176,26 +284,43 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function showToast(message: string, tone: "info" | "error" = "info"): void {
+function showToast(
+  message: string,
+  tone: "info" | "error" | "learned" = "info",
+): void {
   dom.statusToast.textContent = message;
   dom.statusToast.dataset.tone = tone;
   dom.statusToast.hidden = false;
   if (toastTimer !== null) {
     window.clearTimeout(toastTimer);
   }
+  const duration = tone === "error" ? 5000 : tone === "learned" ? 4200 : 3200;
   toastTimer = window.setTimeout(() => {
     dom.statusToast.hidden = true;
     toastTimer = null;
-  }, tone === "error" ? 5000 : 3200);
+  }, duration);
 }
 
 function isEditorOpen(): boolean {
   return state.openMemory !== null || state.isNewDraft;
 }
 
+function isEditing(): boolean {
+  return isEditorOpen() && state.editorMode === "edit";
+}
+
 function isDirty(): boolean {
-  if (!isEditorOpen()) return false;
+  if (!isEditing()) return false;
   return dom.editorTitle.value !== state.savedTitle || dom.editorBody.value !== state.savedBody;
+}
+
+function isTextInputElement(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+  return (el as HTMLElement).isContentEditable === true;
 }
 
 function syncBodyGrow(): void {
@@ -226,24 +351,109 @@ async function syncDataVersion(): Promise<void> {
   }
 }
 
+function recordSessionTrail(id: number, title: string): void {
+  const existingIdx = state.sessionTrail.findIndex((entry) => entry.id === id);
+  if (existingIdx >= 0) {
+    state.sessionTrail.splice(existingIdx, 1);
+  }
+  state.sessionTrail.push({ id, title, usedAt: Date.now() });
+  renderSessionTrail();
+  dom.sessionTrailChips.scrollLeft = dom.sessionTrailChips.scrollWidth;
+}
+
+function updateSessionTrailTitle(id: number, title: string): void {
+  const entry = state.sessionTrail.find((e) => e.id === id);
+  if (entry && entry.title !== title) {
+    entry.title = title;
+    renderSessionTrail();
+  }
+}
+
+function removeFromSessionTrail(id: number): void {
+  const before = state.sessionTrail.length;
+  state.sessionTrail = state.sessionTrail.filter((e) => e.id !== id);
+  if (state.sessionTrail.length !== before) {
+    renderSessionTrail();
+  }
+}
+
+function renderSessionTrail(): void {
+  if (state.sessionTrail.length === 0) {
+    dom.sessionTrail.hidden = true;
+    dom.sessionTrailChips.replaceChildren();
+    return;
+  }
+
+  dom.sessionTrail.hidden = false;
+  dom.sessionTrailChips.replaceChildren();
+  const now = Date.now();
+  const openId = !state.graphOpen ? (state.openMemory?.id ?? null) : null;
+
+  for (const entry of state.sessionTrail) {
+    const stale = now - entry.usedAt > SESSION_WINDOW_MS;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = stale ? "trail-chip is-stale" : "trail-chip";
+    btn.textContent = entry.title;
+    btn.title = stale
+      ? "Older than 30 min: no longer links with new uses"
+      : entry.title;
+    if (openId === entry.id) {
+      btn.setAttribute("aria-current", "true");
+    }
+    btn.addEventListener("click", () => {
+      guardUnsaved(() => void openMemoryById(entry.id));
+    });
+    dom.sessionTrailChips.appendChild(btn);
+  }
+}
+
 async function recordUseIfCurrent(memoryId: number): Promise<void> {
   if (state.openMemory?.id !== memoryId || state.markedUsedForOpen) {
     return;
   }
   state.markedUsedForOpen = true;
   try {
-    await api.markUsed(memoryId);
-    const updated = await api.getMemory(memoryId);
-    if (updated && state.openMemory?.id === memoryId) {
-      state.openMemory = updated;
-      renderEditorMeta();
+    const beforeNeighbors =
+      state.neighborsForId === memoryId
+        ? state.neighbors
+        : await api.neighbors(memoryId);
+    if (state.openMemory?.id !== memoryId) {
+      return;
     }
+
+    await api.markUsed(memoryId);
+    const [updated, afterNeighbors] = await Promise.all([
+      api.getMemory(memoryId),
+      api.neighbors(memoryId),
+    ]);
+    const currentTitle = updated?.title ?? state.openMemory?.title ?? "Memory";
+    recordSessionTrail(memoryId, currentTitle);
+
+    if (state.openMemory?.id === memoryId) {
+      if (updated) {
+        state.openMemory = updated;
+        renderEditorMeta();
+      }
+      state.neighbors = afterNeighbors;
+      state.neighborsForId = memoryId;
+      renderConnections();
+      if (state.linkPickerOpen) {
+        renderLinkCandidates();
+      }
+    }
+
+    const learnedToast = formatLearnedToast(beforeNeighbors, afterNeighbors, currentTitle);
+    if (learnedToast) {
+      showToast(learnedToast, "learned");
+    }
+
     await Promise.all([
       syncDataVersion(),
       refreshStats(),
       refreshList(true),
-      refreshNeighbors(),
       refreshRecall(),
+      state.graphOpen ? refreshGraph(true) : Promise.resolve(),
     ]);
   } catch (err) {
     showToast(`Failed to record use: ${errorMessage(err)}`, "error");
@@ -297,7 +507,7 @@ function currentListItems(): Array<{ id: number; title: string; snippet?: string
     return state.hits.map((h) => ({
       id: h.id,
       title: h.title,
-      snippet: h.snippet,
+      snippet: plainSnippet(h.snippet, h.title),
     }));
   }
   return state.recent.map((m) => ({
@@ -441,10 +651,38 @@ function renderEditorMeta(): void {
   dom.editorMeta.title = m.source ?? "";
 }
 
+function renderReadView(): void {
+  const m = state.openMemory;
+  if (!m) {
+    dom.readTitle.textContent = "";
+    dom.readBody.replaceChildren();
+    dom.readEmpty.hidden = true;
+    return;
+  }
+  dom.readTitle.textContent = m.title;
+  const html = renderMarkdown(m.body, m.title);
+  // Safe: renderMarkdown HTML-escapes all untrusted source text and only emits allowlisted tags.
+  dom.readBody.innerHTML = html;
+  dom.readEmpty.hidden = html.length > 0;
+}
+
 function renderEditorShell(): void {
+  dom.btnGraph.setAttribute("aria-pressed", String(state.graphOpen));
+
+  if (state.graphOpen) {
+    dom.emptyState.hidden = true;
+    dom.editorView.hidden = true;
+    dom.graphView.hidden = false;
+    renderSessionTrail();
+    return;
+  }
+
+  dom.graphView.hidden = true;
   const open = isEditorOpen();
   dom.emptyState.hidden = open;
   dom.editorView.hidden = !open;
+  renderSessionTrail();
+
   if (!open) {
     clearUnsavedGuard();
     closeDeleteConfirm();
@@ -452,15 +690,49 @@ function renderEditorShell(): void {
     return;
   }
 
-  dom.btnDelete.hidden = state.isNewDraft;
+  const editing = state.editorMode === "edit";
+  dom.readContent.hidden = editing;
+  dom.editContent.hidden = !editing;
+  dom.btnEdit.hidden = editing || state.isNewDraft;
+  dom.btnSave.hidden = !editing;
+  dom.btnCancelEdit.hidden = !editing || state.isNewDraft;
+  dom.btnDelete.hidden = state.isNewDraft || !dom.deleteConfirm.hidden;
   dom.btnDiscardDraft.hidden = !state.isNewDraft;
   dom.connectionsSection.hidden = state.isNewDraft;
+
   if (state.isNewDraft) {
     closeDeleteConfirm();
     closeLinkPicker();
   }
+  if (!editing) {
+    clearUnsavedGuard();
+    renderReadView();
+  }
   renderEditorMeta();
   updateDirtyUi();
+}
+
+function enterEditMode(): void {
+  if (state.graphOpen || !state.openMemory || state.isNewDraft || state.editorMode === "edit") {
+    return;
+  }
+  state.editorMode = "edit";
+  dom.editorTitle.value = state.openMemory.title;
+  dom.editorBody.value = state.openMemory.body;
+  syncBodyGrow();
+  renderEditorShell();
+  dom.editorBody.focus();
+}
+
+function exitEditMode(): void {
+  if (!state.openMemory || state.isNewDraft) {
+    return;
+  }
+  dom.editorTitle.value = state.savedTitle;
+  dom.editorBody.value = state.savedBody;
+  syncBodyGrow();
+  state.editorMode = "read";
+  renderEditorShell();
 }
 
 function openDeleteConfirm(): void {
@@ -477,53 +749,50 @@ function closeDeleteConfirm(): void {
 }
 
 function renderConnections(): void {
-  const edges = state.neighbors;
-  dom.connectionsCount.textContent = String(edges.length);
+  const groups = groupConnections(state.neighbors);
+  dom.connectionsCount.textContent = String(groups.length);
   dom.connectionsList.replaceChildren();
-  dom.connectionsEmpty.hidden = edges.length > 0;
+  dom.connectionsEmpty.hidden = groups.length > 0;
 
-  for (const edge of edges) {
+  for (const group of groups) {
     const li = document.createElement("li");
     li.className = "conn-row";
 
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "conn-open";
-    openBtn.textContent = edge.other_title;
-    openBtn.title = edge.other_title;
+    openBtn.textContent = group.otherTitle;
+    openBtn.title = group.otherTitle;
     openBtn.addEventListener("click", () => {
-      guardUnsaved(() => void openMemoryById(edge.other));
+      guardUnsaved(() => void openMemoryById(group.other));
     });
 
     const meta = document.createElement("div");
     meta.className = "conn-meta";
 
-    const kindChip = document.createElement("span");
-    const isLinked = edge.kind === "link";
-    kindChip.className = isLinked ? "chip" : "chip chip-accent";
-    kindChip.textContent = isLinked ? "Linked" : "Learned";
-    meta.appendChild(kindChip);
+    if (group.linkEdge) {
+      const linkChip = document.createElement("span");
+      linkChip.className = "chip";
+      linkChip.textContent = "Linked";
+      meta.appendChild(linkChip);
+    }
 
-    const weightEl = document.createElement("span");
-    weightEl.className = "conn-num";
-    weightEl.title = "Effective weight";
-    weightEl.textContent = `w ${formatWeight(edge.weight)}`;
-    meta.appendChild(weightEl);
-
-    const countEl = document.createElement("span");
-    countEl.className = "conn-num";
-    countEl.title = "Co-use count";
-    countEl.textContent = `${edge.count}x`;
-    meta.appendChild(countEl);
+    if (group.hebbEdge) {
+      const learnedChip = document.createElement("span");
+      learnedChip.className = "chip chip-accent";
+      learnedChip.textContent = `Learned ${formatWeight(group.hebbEdge.weight)} \u00B7 ${group.hebbEdge.count}x`;
+      learnedChip.title = "Learned from co-use (effective weight and count)";
+      meta.appendChild(learnedChip);
+    }
 
     const unlinkBtn = document.createElement("button");
     unlinkBtn.type = "button";
     unlinkBtn.className = "icon-btn icon-btn-danger";
-    unlinkBtn.setAttribute("aria-label", `Unlink ${edge.other_title}`);
+    unlinkBtn.setAttribute("aria-label", `Unlink ${group.otherTitle}`);
     unlinkBtn.title = "Not related (unlink)";
     unlinkBtn.appendChild(createIcon("x", 14));
     unlinkBtn.addEventListener("click", () => {
-      void handleUnlink(edge.other, edge.other_title);
+      void handleUnlink(group.other, group.otherTitle);
     });
     meta.appendChild(unlinkBtn);
 
@@ -598,9 +867,9 @@ function renderRecall(): void {
   if (state.openMemory) {
     dom.recallContext.textContent = `Related to "${state.openMemory.title}"`;
   } else if (state.query.trim()) {
-    dom.recallContext.textContent = `Spreading from search "${state.query.trim()}"`;
+    dom.recallContext.textContent = `From search "${state.query.trim()}"`;
   } else {
-    dom.recallContext.textContent = "Spreading activation";
+    dom.recallContext.textContent = "From your links and what you use together";
   }
 
   dom.recallList.replaceChildren();
@@ -656,10 +925,11 @@ function renderRecall(): void {
 
     li.appendChild(head);
 
-    if (s.snippet) {
+    const cleanedSnippet = plainSnippet(s.snippet, s.title);
+    if (cleanedSnippet) {
       const snip = document.createElement("p");
       snip.className = "suggestion-snippet";
-      snip.textContent = s.snippet;
+      snip.textContent = cleanedSnippet;
       snip.addEventListener("click", () => {
         setRecallDrawer(false);
         guardUnsaved(() => void openMemoryById(s.id));
@@ -679,11 +949,6 @@ function renderRecall(): void {
     bar.value = pct;
     bar.setAttribute("aria-label", `Activation ${pct}% relative to top suggestion`);
     barRow.appendChild(bar);
-
-    const pctLabel = document.createElement("span");
-    pctLabel.className = "act-pct";
-    pctLabel.textContent = `${pct}%`;
-    barRow.appendChild(pctLabel);
 
     li.appendChild(barRow);
 
@@ -750,6 +1015,7 @@ async function refreshList(preserveActive = false): Promise<void> {
 async function refreshNeighbors(): Promise<void> {
   if (!state.openMemory) {
     state.neighbors = [];
+    state.neighborsForId = null;
     renderConnections();
     return;
   }
@@ -757,6 +1023,7 @@ async function refreshNeighbors(): Promise<void> {
   const edges = await api.neighbors(id);
   if (state.openMemory?.id !== id) return;
   state.neighbors = edges;
+  state.neighborsForId = id;
   renderConnections();
   if (state.linkPickerOpen) {
     renderLinkCandidates();
@@ -773,6 +1040,9 @@ async function refreshRecall(): Promise<void> {
     if (state.openMemory?.id !== id) return;
     state.suggestions = suggestions;
     renderRecall();
+    if (state.graphOpen && state.graphLayout) {
+      renderGraphSvg();
+    }
     return;
   }
 
@@ -786,11 +1056,17 @@ async function refreshRecall(): Promise<void> {
     if (state.openMemory !== null || state.query.trim() !== trimmed) return;
     state.suggestions = suggestions;
     renderRecall();
+    if (state.graphOpen && state.graphLayout) {
+      renderGraphSvg();
+    }
     return;
   }
 
   state.suggestions = [];
   renderRecall();
+  if (state.graphOpen && state.graphLayout) {
+    renderGraphSvg();
+  }
 }
 
 async function openMemoryById(id: number): Promise<void> {
@@ -809,10 +1085,14 @@ async function openMemoryById(id: number): Promise<void> {
       return;
     }
 
+    state.graphOpen = false;
     state.openMemory = mem;
     state.isNewDraft = false;
+    state.editorMode = "read";
     state.savedTitle = mem.title;
     state.savedBody = mem.body;
+    state.neighbors = [];
+    state.neighborsForId = null;
     dom.editorTitle.value = mem.title;
     dom.editorBody.value = mem.body;
     syncBodyGrow();
@@ -826,25 +1106,47 @@ async function openMemoryById(id: number): Promise<void> {
   }
 }
 
+async function openOrCreateByTitle(title: string): Promise<void> {
+  const trimmed = title.trim();
+  if (!trimmed) return;
+  try {
+    const match = await api.memoryByTitle(trimmed);
+    if (match) {
+      guardUnsaved(() => void openMemoryById(match.id));
+    } else {
+      guardUnsaved(() => startNewDraft(trimmed));
+    }
+  } catch (err) {
+    showToast(`Could not resolve "${trimmed}": ${errorMessage(err)}`, "error");
+  }
+}
+
 function startNewDraft(initialTitle = ""): void {
   cancelDwellTimer();
   closeDeleteConfirm();
   closeLinkPicker();
   clearUnsavedGuard();
 
+  state.graphOpen = false;
   state.openMemory = null;
   state.isNewDraft = true;
+  state.editorMode = "edit";
   state.markedUsedForOpen = false;
   state.savedTitle = "";
   state.savedBody = "";
   state.neighbors = [];
+  state.neighborsForId = null;
   dom.editorTitle.value = initialTitle;
   dom.editorBody.value = "";
   syncBodyGrow();
   renderEditorShell();
   renderList();
   void refreshRecall();
-  dom.editorTitle.focus();
+  if (initialTitle.trim().length > 0) {
+    dom.editorBody.focus();
+  } else {
+    dom.editorTitle.focus();
+  }
 }
 
 function closeEditor(): void {
@@ -855,10 +1157,12 @@ function closeEditor(): void {
 
   state.openMemory = null;
   state.isNewDraft = false;
+  state.editorMode = "read";
   state.markedUsedForOpen = false;
   state.savedTitle = "";
   state.savedBody = "";
   state.neighbors = [];
+  state.neighborsForId = null;
   renderEditorShell();
   renderList();
   void refreshRecall();
@@ -877,13 +1181,14 @@ async function saveCurrentMemoryNow(): Promise<boolean> {
   if (!isEditorOpen()) return false;
   const title = dom.editorTitle.value;
   const body = dom.editorBody.value;
-  if (state.isNewDraft && !title.trim() && !body.trim()) {
+  const wasNewDraft = state.isNewDraft;
+  if (wasNewDraft && !title.trim() && !body.trim()) {
     return false;
   }
 
   try {
     let targetId: number;
-    if (state.isNewDraft) {
+    if (wasNewDraft) {
       targetId = await api.addMemory(title, body);
     } else if (state.openMemory) {
       targetId = state.openMemory.id;
@@ -893,20 +1198,50 @@ async function saveCurrentMemoryNow(): Promise<boolean> {
     }
 
     cancelDwellTimer();
-    if (!state.markedUsedForOpen) {
+    let learnedToast: string | null = null;
+    let refreshedNeighbors: Edge[] | null = null;
+    const didMarkUse = !state.markedUsedForOpen;
+
+    if (didMarkUse) {
+      const beforeNeighbors = wasNewDraft
+        ? []
+        : state.neighborsForId === targetId
+          ? state.neighbors
+          : await api.neighbors(targetId);
       state.markedUsedForOpen = true;
       await api.markUsed(targetId);
-    }
+      refreshedNeighbors = await api.neighbors(targetId);
+      const freshForDiff = await api.getMemory(targetId);
+      const displayTitle = freshForDiff?.title ?? (title.trim() || "Untitled");
+      recordSessionTrail(targetId, displayTitle);
+      learnedToast = formatLearnedToast(beforeNeighbors, refreshedNeighbors, displayTitle);
 
-    const fresh = await api.getMemory(targetId);
-    if (fresh) {
-      state.openMemory = fresh;
-      state.isNewDraft = false;
-      state.savedTitle = fresh.title;
-      state.savedBody = fresh.body;
-      dom.editorTitle.value = fresh.title;
-      dom.editorBody.value = fresh.body;
-      syncBodyGrow();
+      if (freshForDiff) {
+        state.openMemory = freshForDiff;
+        state.isNewDraft = false;
+        state.editorMode = "read";
+        state.savedTitle = freshForDiff.title;
+        state.savedBody = freshForDiff.body;
+        dom.editorTitle.value = freshForDiff.title;
+        dom.editorBody.value = freshForDiff.body;
+        syncBodyGrow();
+      }
+      state.neighbors = refreshedNeighbors;
+      state.neighborsForId = targetId;
+      renderConnections();
+    } else {
+      const fresh = await api.getMemory(targetId);
+      if (fresh) {
+        state.openMemory = fresh;
+        state.isNewDraft = false;
+        state.editorMode = "read";
+        state.savedTitle = fresh.title;
+        state.savedBody = fresh.body;
+        dom.editorTitle.value = fresh.title;
+        dom.editorBody.value = fresh.body;
+        syncBodyGrow();
+        updateSessionTrailTitle(fresh.id, fresh.title);
+      }
     }
 
     renderEditorShell();
@@ -914,10 +1249,14 @@ async function saveCurrentMemoryNow(): Promise<boolean> {
       syncDataVersion(),
       refreshStats(),
       refreshList(true),
-      refreshNeighbors(),
+      didMarkUse ? Promise.resolve() : refreshNeighbors(),
       refreshRecall(),
     ]);
-    showToast("Saved");
+    if (learnedToast) {
+      showToast(learnedToast, "learned");
+    } else {
+      showToast("Saved");
+    }
     return true;
   } catch (err) {
     showToast(`Save failed: ${errorMessage(err)}`, "error");
@@ -930,8 +1269,17 @@ async function deleteCurrentMemory(): Promise<void> {
   if (!mem) return;
   try {
     await api.deleteMemory(mem.id);
+    removeFromSessionTrail(mem.id);
+    if (state.graphFocusId === mem.id) {
+      state.graphFocusId = null;
+    }
     closeEditor();
-    await Promise.all([syncDataVersion(), refreshStats(), refreshList(false), refreshRecall()]);
+    await Promise.all([
+      syncDataVersion(),
+      refreshStats(),
+      refreshList(false),
+      refreshRecall(),
+    ]);
     showToast(`Deleted "${mem.title}"`);
   } catch (err) {
     showToast(`Delete failed: ${errorMessage(err)}`, "error");
@@ -944,7 +1292,13 @@ async function handleAddLink(otherId: number, otherTitle: string): Promise<void>
   try {
     await api.link(openId, otherId);
     closeLinkPicker();
-    await Promise.all([syncDataVersion(), refreshStats(), refreshNeighbors(), refreshRecall()]);
+    await Promise.all([
+      syncDataVersion(),
+      refreshStats(),
+      refreshNeighbors(),
+      refreshRecall(),
+      state.graphOpen ? refreshGraph(true) : Promise.resolve(),
+    ]);
     showToast(`Linked to "${otherTitle}"`);
   } catch (err) {
     showToast(`Link failed: ${errorMessage(err)}`, "error");
@@ -956,7 +1310,13 @@ async function handleUnlink(otherId: number, otherTitle: string): Promise<void> 
   if (!openId) return;
   try {
     await api.unlink(openId, otherId);
-    await Promise.all([syncDataVersion(), refreshStats(), refreshNeighbors(), refreshRecall()]);
+    await Promise.all([
+      syncDataVersion(),
+      refreshStats(),
+      refreshNeighbors(),
+      refreshRecall(),
+      state.graphOpen ? refreshGraph(true) : Promise.resolve(),
+    ]);
     showToast(`Marked "${otherTitle}" as not related`);
   } catch (err) {
     showToast(`Unlink failed: ${errorMessage(err)}`, "error");
@@ -976,6 +1336,7 @@ async function handleImportFolder(): Promise<void> {
       refreshList(true),
       refreshNeighbors(),
       refreshRecall(),
+      state.graphOpen ? refreshGraph(true) : Promise.resolve(),
     ]);
     showToast(formatImportSummary(report));
   } catch (err) {
@@ -992,10 +1353,387 @@ async function handleResync(): Promise<void> {
       refreshList(true),
       refreshNeighbors(),
       refreshRecall(),
+      state.graphOpen ? refreshGraph(true) : Promise.resolve(),
     ]);
     showToast(formatImportSummary(report));
   } catch (err) {
     showToast(`Re-sync failed: ${errorMessage(err)}`, "error");
+  }
+}
+
+/* Graph view */
+
+function getGraphStageSize(): { width: number; height: number } {
+  const rect = dom.graphSvg.getBoundingClientRect();
+  return {
+    width: rect.width > 40 ? rect.width : 800,
+    height: rect.height > 40 ? rect.height : 600,
+  };
+}
+
+function updateGraphScaledPositions(scale: number): void {
+  for (const edge of renderedGraphEdges) {
+    let x1 = edge.p1.x * scale;
+    let y1 = edge.p1.y * scale;
+    let x2 = edge.p2.x * scale;
+    let y2 = edge.p2.y * scale;
+
+    if (edge.dualOffset !== 0) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len > 1e-6) {
+        const nx = (-dy / len) * edge.dualOffset;
+        const ny = (dx / len) * edge.dualOffset;
+        x1 += nx;
+        y1 += ny;
+        x2 += nx;
+        y2 += ny;
+      }
+    }
+
+    edge.line.setAttribute("x1", x1.toFixed(2));
+    edge.line.setAttribute("y1", y1.toFixed(2));
+    edge.line.setAttribute("x2", x2.toFixed(2));
+    edge.line.setAttribute("y2", y2.toFixed(2));
+  }
+
+  for (const node of renderedGraphNodes) {
+    const transform = `translate(${(node.x * scale).toFixed(2)} ${(node.y * scale).toFixed(2)})`;
+    node.g.setAttribute("transform", transform);
+    node.label.setAttribute("transform", transform);
+  }
+}
+
+function applyGraphTransform(forceScaleUpdate = false): void {
+  const { tx, ty, scale } = state.graphTransform;
+  // Keep #graph-viewport unscaled (translation only) so circles and 12 px labels stay crisp at any zoom.
+  dom.graphViewport.setAttribute("transform", `translate(${tx.toFixed(2)} ${ty.toFixed(2)})`);
+  if (forceScaleUpdate || scale !== lastRenderedGraphScale) {
+    updateGraphScaledPositions(scale);
+    lastRenderedGraphScale = scale;
+  }
+}
+
+function fitGraphToView(): void {
+  const layout = state.graphLayout;
+  if (!layout || layout.nodes.length === 0) return;
+  const { width, height } = getGraphStageSize();
+  const focusId = activeGraphFocusId();
+  const visibleLabels = selectVisibleLabelIds(
+    layout.nodes,
+    focusId ?? state.openMemory?.id ?? null,
+    20,
+  );
+  const labelHalfWidths = new Map<number, number>();
+  for (const entry of renderedGraphNodes) {
+    if (!entry.isLabeled) continue;
+    const measured = entry.label.getComputedTextLength();
+    if (Number.isFinite(measured) && measured > 0) {
+      labelHalfWidths.set(entry.id, measured / 2 + 4);
+    }
+  }
+  state.graphTransform = computeFitTransform(layout.nodes, width, height, {
+    visibleLabelIds: visibleLabels,
+    labelHalfWidths,
+    minScale: GRAPH_MIN_SCALE,
+    maxScale: GRAPH_FIT_MAX_SCALE,
+    fillRatio: 0.85,
+  });
+  applyGraphTransform();
+}
+
+function zoomGraphAt(factor: number, screenX: number, screenY: number): void {
+  const prev = state.graphTransform;
+  const nextScale = Math.min(GRAPH_MAX_SCALE, Math.max(GRAPH_MIN_SCALE, prev.scale * factor));
+  if (nextScale === prev.scale) return;
+  const ratio = nextScale / prev.scale;
+  state.graphTransform = {
+    tx: screenX - (screenX - prev.tx) * ratio,
+    ty: screenY - (screenY - prev.ty) * ratio,
+    scale: nextScale,
+  };
+  applyGraphTransform();
+}
+
+function zoomGraphCenter(factor: number): void {
+  const { width, height } = getGraphStageSize();
+  zoomGraphAt(factor, width / 2, height / 2);
+}
+
+function activeGraphFocusId(): number | null {
+  if (state.graphScope !== "around") return null;
+  return state.graphFocusId ?? state.openMemory?.id ?? null;
+}
+
+function updateGraphScopeButtons(): void {
+  const hasFocusTarget = (state.graphFocusId ?? state.openMemory?.id ?? null) !== null;
+  dom.btnGraphAround.disabled = !hasFocusTarget;
+  dom.btnGraphAround.setAttribute("aria-pressed", String(state.graphScope === "around"));
+  dom.btnGraphMostUsed.setAttribute("aria-pressed", String(state.graphScope === "most_used"));
+}
+
+function renderGraphSvg(): void {
+  updateGraphScopeButtons();
+  const data = state.graphData;
+  const layout = state.graphLayout;
+
+  if (!data || !layout || layout.nodes.length === 0) {
+    renderedGraphEdges = [];
+    renderedGraphNodes = [];
+    dom.graphViewport.replaceChildren();
+    dom.graphSvg.setAttribute("hidden", "");
+    dom.graphHint.hidden = true;
+    dom.graphEmpty.hidden = false;
+    dom.graphMeta.textContent = "0 nodes";
+    return;
+  }
+
+  dom.graphSvg.removeAttribute("hidden");
+  dom.graphHint.hidden = false;
+  dom.graphEmpty.hidden = true;
+
+  const focusId = activeGraphFocusId();
+  const focusNode = focusId !== null ? layout.nodes.find((n) => n.id === focusId) : null;
+  const nodeWord = layout.nodes.length === 1 ? "node" : "nodes";
+  const edgeWord = data.edges.length === 1 ? "edge" : "edges";
+  dom.graphMeta.textContent = focusNode
+    ? `Around "${truncateGraphLabel(focusNode.title, 24)}" \u00B7 ${layout.nodes.length} ${nodeWord} \u00B7 ${data.edges.length} ${edgeWord}`
+    : `${layout.nodes.length} ${nodeWord} \u00B7 ${data.edges.length} ${edgeWord}`;
+
+  const posById = layout.positions;
+  const visibleLabels = selectVisibleLabelIds(layout.nodes, focusId ?? state.openMemory?.id ?? null, 20);
+  const openId = state.openMemory?.id ?? null;
+  const suggestionIds = new Set(state.suggestions.map((s) => s.id));
+
+  // Count how many edge kinds share each unordered pair so dual edges stay visibly parallel at any zoom.
+  const pairCounts = new Map<string, number>();
+  for (const e of data.edges) {
+    const key = e.a < e.b ? `${e.a}:${e.b}` : `${e.b}:${e.a}`;
+    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+  }
+
+  const edgesGroup = document.createElementNS(SVG_NS, "g");
+  edgesGroup.setAttribute("class", "graph-edges");
+  const nextEdges: RenderedGraphEdge[] = [];
+
+  for (const edge of data.edges) {
+    const p1 = posById.get(edge.a);
+    const p2 = posById.get(edge.b);
+    if (!p1 || !p2) continue;
+
+    const pairKey = edge.a < edge.b ? `${edge.a}:${edge.b}` : `${edge.b}:${edge.a}`;
+    const dualOffset =
+      (pairCounts.get(pairKey) ?? 0) > 1 ? (edge.kind === "linked" ? -2 : 2) : 0;
+
+    const line = document.createElementNS(SVG_NS, "line");
+    if (edge.kind === "linked") {
+      line.setAttribute("class", "graph-edge graph-edge-linked");
+    } else {
+      line.setAttribute("class", "graph-edge graph-edge-learned");
+      const opacity = Math.min(0.95, Math.max(0.25, 0.25 + 0.7 * Math.min(1, edge.weight)));
+      line.setAttribute("stroke-opacity", opacity.toFixed(2));
+    }
+    edgesGroup.appendChild(line);
+    nextEdges.push({ line, p1, p2, dualOffset });
+  }
+
+  const nodesGroup = document.createElementNS(SVG_NS, "g");
+  nodesGroup.setAttribute("class", "graph-nodes");
+  const labelsGroup = document.createElementNS(SVG_NS, "g");
+  labelsGroup.setAttribute("class", "graph-labels");
+  labelsGroup.setAttribute("aria-hidden", "true");
+  const nextNodes: RenderedGraphNode[] = [];
+
+  // Draw focus and open nodes last so they sit above neighbouring nodes and labels.
+  const orderedNodes = [...layout.nodes].sort((a, b) => {
+    const rank = (id: number) => (id === openId ? 2 : id === focusId ? 1 : 0);
+    return rank(a.id) - rank(b.id);
+  });
+
+  for (const node of orderedNodes) {
+    const isOpen = openId === node.id;
+    const isFocus = focusId === node.id;
+    const isLabeled = visibleLabels.has(node.id);
+
+    const g = document.createElementNS(SVG_NS, "g");
+    const classes = ["graph-node"];
+    if (isOpen) classes.push("is-open");
+    if (isFocus) classes.push("is-focus");
+    if (isLabeled) classes.push("is-labeled");
+    g.setAttribute("class", classes.join(" "));
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    const usesLabel = node.uses === 1 ? "use" : "uses";
+    const linksLabel = node.degree === 1 ? "link" : "links";
+    g.setAttribute("aria-label", `${node.title}, ${node.uses} ${usesLabel}, ${node.degree} ${linksLabel}`);
+    g.dataset.id = String(node.id);
+
+    const titleEl = document.createElementNS(SVG_NS, "title");
+    titleEl.textContent = node.title;
+    g.appendChild(titleEl);
+
+    if (suggestionIds.has(node.id) && !isOpen) {
+      const ring = document.createElementNS(SVG_NS, "circle");
+      ring.setAttribute("class", "graph-node-ring");
+      ring.setAttribute("cx", "0");
+      ring.setAttribute("cy", "0");
+      ring.setAttribute("r", (node.radius + 4).toFixed(2));
+      g.appendChild(ring);
+    }
+
+    const circle = document.createElementNS(SVG_NS, "circle");
+    circle.setAttribute("class", "graph-node-dot");
+    circle.setAttribute("cx", "0");
+    circle.setAttribute("cy", "0");
+    circle.setAttribute("r", node.radius.toFixed(2));
+    g.appendChild(circle);
+
+    const label = document.createElementNS(SVG_NS, "text");
+    const labelClasses = ["graph-node-label"];
+    if (isLabeled) labelClasses.push("is-labeled");
+    if (isOpen) labelClasses.push("is-open");
+    if (isFocus) labelClasses.push("is-focus");
+    label.setAttribute("class", labelClasses.join(" "));
+    label.setAttribute("x", "0");
+    label.setAttribute("y", (node.radius + 14).toFixed(2));
+    label.setAttribute("text-anchor", "middle");
+    label.dataset.id = String(node.id);
+    label.textContent = truncateGraphLabel(node.title);
+    labelsGroup.appendChild(label);
+
+    let hovered = false;
+    let focused = false;
+    const syncLabelActive = () => {
+      const active = hovered || focused;
+      label.classList.toggle("is-active", active);
+      if (active) {
+        labelsGroup.appendChild(label);
+      }
+    };
+    g.addEventListener("pointerenter", () => {
+      hovered = true;
+      syncLabelActive();
+    });
+    g.addEventListener("pointerleave", () => {
+      hovered = false;
+      syncLabelActive();
+    });
+    g.addEventListener("focus", () => {
+      focused = true;
+      syncLabelActive();
+    });
+    g.addEventListener("blur", () => {
+      focused = false;
+      syncLabelActive();
+    });
+
+    g.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.shiftKey) {
+        state.graphFocusId = node.id;
+        state.graphScope = "around";
+        void refreshGraph(false);
+      } else {
+        guardUnsaved(() => void openMemoryById(node.id));
+      }
+    });
+
+    g.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          state.graphFocusId = node.id;
+          state.graphScope = "around";
+          void refreshGraph(false);
+        } else {
+          guardUnsaved(() => void openMemoryById(node.id));
+        }
+      }
+    });
+
+    nodesGroup.appendChild(g);
+    nextNodes.push({ id: node.id, x: node.x, y: node.y, g, label, isLabeled });
+  }
+
+  renderedGraphEdges = nextEdges;
+  renderedGraphNodes = nextNodes;
+  dom.graphViewport.replaceChildren(edgesGroup, nodesGroup, labelsGroup);
+  applyGraphTransform(true);
+}
+
+async function refreshGraph(preservePositions: boolean): Promise<void> {
+  const seq = ++graphSeq;
+  let focus = activeGraphFocusId();
+  if (state.graphScope === "around" && focus === null) {
+    state.graphScope = "most_used";
+    focus = null;
+  }
+
+  try {
+    const hadNodes = (state.graphLayout?.nodes.length ?? 0) > 0;
+    let data = await api.graph(focus, GRAPH_LIMIT);
+    if (seq !== graphSeq || !state.graphOpen) return;
+
+    if (focus !== null && data.nodes.length === 0) {
+      state.graphFocusId = null;
+      state.graphScope = "most_used";
+      focus = null;
+      data = await api.graph(null, GRAPH_LIMIT);
+      if (seq !== graphSeq || !state.graphOpen) return;
+    }
+
+    const { width, height } = getGraphStageSize();
+    const layout = layoutGraph(data.nodes, data.edges, {
+      width,
+      height,
+      iterations: 300,
+      focusId: focus,
+      initialPositions: preservePositions ? state.graphPositions : undefined,
+    });
+
+    state.graphData = data;
+    state.graphLayout = layout;
+    state.graphPositions = layout.positions;
+    renderGraphSvg();
+
+    if (!preservePositions || !hadNodes) {
+      fitGraphToView();
+    }
+  } catch (err) {
+    showToast(`Failed to load graph: ${errorMessage(err)}`, "error");
+  }
+}
+
+function enterGraphMode(): void {
+  cancelDwellTimer();
+  state.graphOpen = true;
+  if (state.openMemory) {
+    state.graphFocusId = state.openMemory.id;
+    state.graphScope = "around";
+  } else {
+    state.graphFocusId = null;
+    state.graphScope = "most_used";
+  }
+  renderEditorShell();
+  void refreshGraph(false);
+}
+
+function exitGraphMode(): void {
+  state.graphOpen = false;
+  panState = null;
+  dom.graphSvg.classList.remove("is-panning");
+  renderEditorShell();
+  if (state.openMemory && !state.markedUsedForOpen) {
+    scheduleDwellUse(state.openMemory.id);
+  }
+}
+
+function toggleGraphMode(): void {
+  if (state.graphOpen) {
+    exitGraphMode();
+  } else {
+    guardUnsaved(() => enterGraphMode());
   }
 }
 
@@ -1155,10 +1893,23 @@ function handleGlobalKeydown(e: KeyboardEvent): void {
   }
   if (mod && e.key.toLowerCase() === "s") {
     e.preventDefault();
-    if (isEditorOpen() && !dom.btnSave.disabled) {
+    if (isEditing() && !dom.btnSave.disabled) {
       void saveCurrentMemory();
     }
     return;
+  }
+
+  if (
+    !mod &&
+    !e.altKey &&
+    e.key.toLowerCase() === "e" &&
+    !isTextInputElement(document.activeElement)
+  ) {
+    if (!state.graphOpen && state.openMemory && !state.isNewDraft && state.editorMode === "read") {
+      e.preventDefault();
+      enterEditMode();
+      return;
+    }
   }
 
   if (e.key === "Escape") {
@@ -1192,6 +1943,15 @@ function handleGlobalKeydown(e: KeyboardEvent): void {
       void runSearchAndRecall();
       return;
     }
+    if (!state.graphOpen && isEditing()) {
+      e.preventDefault();
+      if (state.isNewDraft) {
+        guardUnsaved(() => closeEditor());
+      } else {
+        guardUnsaved(() => exitEditMode());
+      }
+      return;
+    }
     e.preventDefault();
     dom.searchInput.focus();
     dom.searchInput.select();
@@ -1219,6 +1979,10 @@ async function pollDataVersion(): Promise<void> {
       const openId = state.openMemory.id;
       const latest = await api.getMemory(openId);
       if (!latest) {
+        removeFromSessionTrail(openId);
+        if (state.graphFocusId === openId) {
+          state.graphFocusId = null;
+        }
         if (!isDirty()) {
           closeEditor();
           showToast("The open memory was removed externally.");
@@ -1227,12 +1991,16 @@ async function pollDataVersion(): Promise<void> {
         }
       } else if (state.openMemory?.id === openId) {
         state.openMemory = latest;
+        updateSessionTrailTitle(latest.id, latest.title);
         if (!isDirty()) {
           state.savedTitle = latest.title;
           state.savedBody = latest.body;
           dom.editorTitle.value = latest.title;
           dom.editorBody.value = latest.body;
           syncBodyGrow();
+          if (state.editorMode === "read") {
+            renderReadView();
+          }
         }
         renderEditorMeta();
       }
@@ -1240,11 +2008,79 @@ async function pollDataVersion(): Promise<void> {
     } else if (state.query.trim()) {
       await refreshRecall();
     }
+
+    if (state.graphOpen) {
+      await refreshGraph(true);
+    }
   } catch {
     // Polling failures are non-fatal; the next tick will retry.
   } finally {
     polling = false;
   }
+}
+
+function wireGraphEvents(): void {
+  dom.btnGraph.addEventListener("click", toggleGraphMode);
+
+  dom.btnGraphAround.addEventListener("click", () => {
+    const target = state.graphFocusId ?? state.openMemory?.id ?? null;
+    if (target === null) return;
+    state.graphFocusId = target;
+    state.graphScope = "around";
+    void refreshGraph(false);
+  });
+
+  dom.btnGraphMostUsed.addEventListener("click", () => {
+    state.graphScope = "most_used";
+    void refreshGraph(false);
+  });
+
+  dom.btnGraphZoomIn.addEventListener("click", () => zoomGraphCenter(1.25));
+  dom.btnGraphZoomOut.addEventListener("click", () => zoomGraphCenter(1 / 1.25));
+  dom.btnGraphFit.addEventListener("click", fitGraphToView);
+
+  dom.graphSvg.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    if ((e.target as Element | null)?.closest(".graph-node")) return;
+    panState = { pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
+    dom.graphSvg.setPointerCapture(e.pointerId);
+    dom.graphSvg.classList.add("is-panning");
+  });
+
+  dom.graphSvg.addEventListener("pointermove", (e) => {
+    if (!panState || panState.pointerId !== e.pointerId) return;
+    const dx = e.clientX - panState.lastX;
+    const dy = e.clientY - panState.lastY;
+    panState.lastX = e.clientX;
+    panState.lastY = e.clientY;
+    state.graphTransform.tx += dx;
+    state.graphTransform.ty += dy;
+    applyGraphTransform();
+  });
+
+  const endPan = (e: PointerEvent) => {
+    if (!panState || panState.pointerId !== e.pointerId) return;
+    panState = null;
+    dom.graphSvg.classList.remove("is-panning");
+    if (dom.graphSvg.hasPointerCapture(e.pointerId)) {
+      dom.graphSvg.releasePointerCapture(e.pointerId);
+    }
+  };
+  dom.graphSvg.addEventListener("pointerup", endPan);
+  dom.graphSvg.addEventListener("pointercancel", endPan);
+
+  dom.graphSvg.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const rect = dom.graphSvg.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      zoomGraphAt(factor, sx, sy);
+    },
+    { passive: false },
+  );
 }
 
 function wireEvents(): void {
@@ -1295,6 +2131,20 @@ function wireEvents(): void {
     updateDirtyUi();
   });
 
+  dom.btnEdit.addEventListener("click", enterEditMode);
+  dom.btnCancelEdit.addEventListener("click", () => guardUnsaved(() => exitEditMode()));
+  dom.readContent.addEventListener("dblclick", (e) => {
+    if ((e.target as HTMLElement | null)?.closest("button.wikilink")) return;
+    enterEditMode();
+  });
+  dom.readBody.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button.wikilink");
+    if (!btn) return;
+    const title = btn.dataset.title?.trim();
+    if (!title) return;
+    void openOrCreateByTitle(title);
+  });
+
   dom.btnSave.addEventListener("click", () => void saveCurrentMemory());
   dom.btnDiscardDraft.addEventListener("click", closeEditor);
   dom.btnDelete.addEventListener("click", openDeleteConfirm);
@@ -1332,6 +2182,7 @@ function wireEvents(): void {
   });
   dom.linkSearch.addEventListener("input", renderLinkCandidates);
 
+  wireGraphEvents();
   wireCopyButtons();
   window.addEventListener("keydown", handleGlobalKeydown);
 }
@@ -1356,6 +2207,12 @@ async function init(): Promise<void> {
   window.setInterval(() => {
     void pollDataVersion();
   }, POLL_INTERVAL_MS);
+
+  window.setInterval(() => {
+    if (state.sessionTrail.length > 0) {
+      renderSessionTrail();
+    }
+  }, TRAIL_STALE_CHECK_MS);
 }
 
 void init();

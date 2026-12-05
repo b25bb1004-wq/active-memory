@@ -219,6 +219,17 @@ button:disabled {
   border-color: var(--muted);
 }
 
+.btn[aria-pressed="true"] {
+  background: var(--surface-active);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--surface-active);
+  border-color: var(--accent);
+}
+
 .btn-sm {
   height: 28px;
   padding: 0 10px;
@@ -508,6 +519,97 @@ button:disabled {
   flex-direction: column;
 }
 
+/* Session trail */
+
+.session-trail {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 6px var(--sp-6);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  min-height: 38px;
+}
+
+.session-trail-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.session-trail-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--muted);
+  cursor: help;
+}
+
+.session-trail-info:hover,
+.session-trail-info:focus-visible {
+  color: var(--text);
+}
+
+.session-trail-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 1px 0;
+}
+
+.trail-chip {
+  flex-shrink: 0;
+  max-width: 200px;
+  padding: 2px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+}
+
+.trail-chip:hover {
+  background: var(--surface-hover);
+  border-color: var(--muted);
+}
+
+.trail-chip[aria-current="true"] {
+  background: var(--surface-active);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.trail-chip.is-stale {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.trail-chip.is-stale:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
 /* Empty state */
 
 .empty-state {
@@ -778,6 +880,398 @@ button:disabled {
   color: var(--muted);
 }
 
+/* Reading view */
+
+.read-content {
+  min-height: 180px;
+  padding-bottom: var(--sp-4);
+}
+
+.read-title {
+  margin: 0 0 var(--sp-4);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.read-body {
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+
+.read-body > :first-child {
+  margin-top: 0;
+}
+
+.read-body > :last-child {
+  margin-bottom: 0;
+}
+
+.read-body h2 {
+  margin: 24px 0 8px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.read-body h3 {
+  margin: 20px 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.read-body h4 {
+  margin: 16px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.read-body p {
+  margin: 0 0 14px;
+}
+
+.read-body ul,
+.read-body ol {
+  margin: 0 0 14px;
+  padding-left: 24px;
+}
+
+.read-body li {
+  margin: 4px 0;
+}
+
+.read-body blockquote {
+  margin: 0 0 14px;
+  padding: 8px 14px;
+  border-left: 3px solid var(--border);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.read-body blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.read-body code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--chip-bg);
+}
+
+.read-body pre {
+  margin: 0 0 14px;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+.read-body pre code {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+
+.read-body hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 20px 0;
+}
+
+.read-body strong {
+  font-weight: 600;
+}
+
+.read-body .wikilink {
+  display: inline;
+  padding: 1px 5px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--chip-accent-bg);
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: 500;
+  line-height: inherit;
+  vertical-align: baseline;
+  transition: background-color var(--motion), border-color var(--motion);
+}
+
+.read-body .wikilink:hover {
+  background: var(--surface-active);
+  border-color: var(--accent);
+}
+
+.read-body .ext-link {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* Graph view */
+
+.graph-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.graph-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  min-height: 48px;
+}
+
+.graph-toolbar-left,
+.graph-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.segmented-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--motion), color var(--motion);
+}
+
+.segmented-btn + .segmented-btn {
+  border-left: 1px solid var(--border);
+}
+
+.segmented-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.segmented-btn[aria-pressed="true"] {
+  background: var(--surface-active);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.graph-meta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.graph-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-line {
+  display: inline-block;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.legend-line-linked {
+  background: var(--muted);
+}
+
+.legend-line-learned {
+  background: var(--accent-bar);
+}
+
+.graph-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.graph-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.graph-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.graph-svg.is-panning {
+  cursor: grabbing;
+}
+
+.graph-edge-linked {
+  stroke: var(--muted);
+  stroke-opacity: 0.45;
+  stroke-width: 1.5;
+}
+
+.graph-edge-learned {
+  stroke: var(--accent-bar);
+  stroke-width: 2;
+}
+
+.graph-node {
+  cursor: pointer;
+}
+
+.graph-node:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.graph-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.graph-node-dot {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 1.75;
+  transition: stroke var(--motion), fill var(--motion);
+}
+
+.graph-node.is-open .graph-node-dot {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.graph-node.is-focus:not(.is-open) .graph-node-dot {
+  stroke: var(--text);
+  stroke-width: 2.25;
+}
+
+.graph-node:hover .graph-node-dot {
+  stroke: var(--accent);
+  stroke-width: 2.25;
+}
+
+.graph-node:focus-visible .graph-node-dot {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.graph-node.is-open:focus-visible .graph-node-dot {
+  stroke: var(--text);
+  stroke-width: 3;
+}
+
+.graph-node-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.graph-node-label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  fill: var(--text);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion);
+}
+
+.graph-node-label.is-labeled,
+.graph-node-label.is-active {
+  opacity: 1;
+}
+
+.graph-node-label.is-open,
+.graph-node-label.is-focus {
+  font-weight: 600;
+}
+
+.graph-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6);
+  text-align: center;
+}
+
+.graph-hint {
+  position: absolute;
+  left: var(--sp-3);
+  bottom: var(--sp-2);
+  margin: 0;
+  padding: 3px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+
 /* Connections */
 
 .connections {
@@ -900,13 +1394,6 @@ button:disabled {
   align-items: center;
   gap: var(--sp-2);
   flex-shrink: 0;
-}
-
-.conn-num {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Chips */
@@ -1080,16 +1567,6 @@ progress.act-bar::-moz-progress-bar {
   border-radius: 2px;
 }
 
-.act-pct {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  width: 34px;
-  text-align: right;
-  flex-shrink: 0;
-}
-
 .reason-list {
   display: flex;
   flex-wrap: wrap;
@@ -1125,6 +1602,12 @@ progress.act-bar::-moz-progress-bar {
   border-color: var(--danger);
   background: var(--danger-subtle);
   color: var(--danger);
+}
+
+.status-toast[data-tone="learned"] {
+  border-color: var(--accent);
+  background: var(--chip-accent-bg);
+  color: var(--text);
 }
 
 /* Modal */
@@ -1282,7 +1765,7 @@ progress.act-bar::-moz-progress-bar {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+    transition: none !important;
+    animation: none !important;
   }
 }

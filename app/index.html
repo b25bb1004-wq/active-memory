@@ -55,6 +55,16 @@
               <span class="btn-icon" data-icon="plug"></span>
               <span>Connect AI</span>
             </button>
+            <button
+              type="button"
+              id="btn-graph"
+              class="btn"
+              aria-pressed="false"
+              title="Toggle graph view"
+            >
+              <span class="btn-icon" data-icon="network"></span>
+              <span>Graph</span>
+            </button>
           </div>
         </div>
 
@@ -120,6 +130,27 @@
         </aside>
 
         <main class="center-pane" id="center-pane">
+          <div
+            id="session-trail"
+            class="session-trail"
+            role="region"
+            aria-label="This session"
+            hidden
+          >
+            <div class="session-trail-label">
+              <span>This session</span>
+              <span
+                class="session-trail-info"
+                data-icon="info"
+                tabindex="0"
+                role="img"
+                aria-label="Notes used within 30 minutes of each other get linked."
+                title="Notes used within 30 minutes of each other get linked."
+              ></span>
+            </div>
+            <div id="session-trail-chips" class="session-trail-chips"></div>
+          </div>
+
           <section id="empty-state" class="empty-state" aria-label="Getting started">
             <div class="empty-inner">
               <h1 class="empty-title">Active Memory</h1>
@@ -164,6 +195,8 @@
                 <span class="sep" aria-hidden="true">&middot;</span>
                 <kbd>Ctrl+N</kbd> New memory
                 <span class="sep" aria-hidden="true">&middot;</span>
+                <kbd>E</kbd> Edit
+                <span class="sep" aria-hidden="true">&middot;</span>
                 <kbd>Ctrl+S</kbd> Save
                 <span class="sep" aria-hidden="true">&middot;</span>
                 <kbd>Esc</kbd> Back to search
@@ -198,6 +231,17 @@
 
                 <button
                   type="button"
+                  id="btn-edit"
+                  class="btn btn-sm"
+                  title="Edit memory (E)"
+                  hidden
+                >
+                  <span class="btn-icon" data-icon="edit"></span>
+                  <span>Edit</span>
+                </button>
+
+                <button
+                  type="button"
                   id="btn-save"
                   class="btn btn-primary btn-sm"
                   disabled
@@ -205,6 +249,16 @@
                 >
                   <span class="btn-icon" data-icon="save"></span>
                   <span>Save</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="btn-cancel-edit"
+                  class="btn btn-sm"
+                  title="Leave edit mode (Esc)"
+                  hidden
+                >
+                  Cancel
                 </button>
 
                 <button
@@ -240,23 +294,33 @@
 
             <div class="editor-scroll">
               <div class="editor-doc">
-                <label class="sr-only" for="editor-title">Memory title</label>
-                <input
-                  id="editor-title"
-                  class="editor-title"
-                  type="text"
-                  placeholder="Untitled memory"
-                  autocomplete="off"
-                />
+                <article id="read-content" class="read-content" hidden>
+                  <h1 id="read-title" class="read-title"></h1>
+                  <div id="read-body" class="read-body"></div>
+                  <p id="read-empty" class="quiet-empty" hidden>
+                    Empty memory. Double-click or press Edit to write.
+                  </p>
+                </article>
 
-                <label class="sr-only" for="editor-body">Memory body</label>
-                <div class="editor-body-wrap" id="editor-body-wrap" data-replicated-value="">
-                  <textarea
-                    id="editor-body"
-                    class="editor-body"
-                    placeholder="Write in plain-text Markdown..."
-                    rows="10"
-                  ></textarea>
+                <div id="edit-content" class="edit-content">
+                  <label class="sr-only" for="editor-title">Memory title</label>
+                  <input
+                    id="editor-title"
+                    class="editor-title"
+                    type="text"
+                    placeholder="Untitled memory"
+                    autocomplete="off"
+                  />
+
+                  <label class="sr-only" for="editor-body">Memory body</label>
+                  <div class="editor-body-wrap" id="editor-body-wrap" data-replicated-value="">
+                    <textarea
+                      id="editor-body"
+                      class="editor-body"
+                      placeholder="Write in plain-text Markdown..."
+                      rows="10"
+                    ></textarea>
+                  </div>
                 </div>
 
                 <section
@@ -310,6 +374,87 @@
               </div>
             </div>
           </section>
+
+          <section id="graph-view" class="graph-view" hidden aria-label="Memory graph">
+            <div class="graph-toolbar">
+              <div class="graph-toolbar-left">
+                <div class="segmented" role="group" aria-label="Graph scope">
+                  <button
+                    type="button"
+                    id="btn-graph-around"
+                    class="segmented-btn"
+                    aria-pressed="false"
+                  >
+                    Around this note
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-graph-most-used"
+                    class="segmented-btn"
+                    aria-pressed="true"
+                  >
+                    Most used
+                  </button>
+                </div>
+                <span id="graph-meta" class="graph-meta"></span>
+              </div>
+
+              <div class="graph-toolbar-right">
+                <span class="graph-legend" aria-hidden="true">
+                  <span class="legend-item">
+                    <span class="legend-line legend-line-linked"></span>
+                    <span>Linked</span>
+                  </span>
+                  <span class="legend-item">
+                    <span class="legend-line legend-line-learned"></span>
+                    <span>Learned</span>
+                  </span>
+                </span>
+                <div class="graph-zoom-group" role="group" aria-label="Zoom controls">
+                  <button
+                    type="button"
+                    id="btn-graph-zoom-out"
+                    class="icon-btn"
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                  ></button>
+                  <button
+                    type="button"
+                    id="btn-graph-zoom-in"
+                    class="icon-btn"
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                  ></button>
+                  <button
+                    type="button"
+                    id="btn-graph-fit"
+                    class="btn btn-sm"
+                    title="Fit graph to view"
+                  >
+                    Fit
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div id="graph-stage" class="graph-stage">
+              <svg
+                id="graph-svg"
+                class="graph-svg"
+                aria-label="Memory graph"
+              >
+                <g id="graph-viewport"></g>
+              </svg>
+              <div id="graph-empty" class="graph-empty" hidden>
+                <p class="quiet-empty">
+                  No memories to map yet. Create or import memories to see how they connect.
+                </p>
+              </div>
+              <p class="graph-hint" id="graph-hint">
+                Click to open &middot; Shift+click to recentre &middot; Drag to pan &middot; Scroll to zoom
+              </p>
+            </div>
+          </section>
         </main>
 
         <div id="recall-backdrop" class="recall-backdrop" hidden></div>
@@ -332,7 +477,7 @@
               title="Close"
             ></button>
           </div>
-          <p id="recall-context" class="recall-context"></p>
+          <p id="recall-context" class="recall-context">From your links and what you use together</p>
           <div class="recall-scroll">
             <ul id="recall-list" class="recall-list"></ul>
             <p id="recall-empty" class="quiet-empty" hidden></p>

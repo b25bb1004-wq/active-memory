@@ -1,6 +1,9 @@
 import type {
   Cue,
   Edge,
+  GraphData,
+  GraphEdge,
+  GraphNode,
   Hit,
   ImportReport,
   McpConfig,
@@ -259,10 +262,7 @@ function pair(a: number, b: number): [number, number] {
 }
 
 function makeSnippet(body: string): string {
-  const flat = body
-    .replace(/^#+\s*/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const flat = body.replace(/\s+/g, " ").trim();
   return flat.length > 140 ? `${flat.slice(0, 137)}...` : flat;
 }
 
@@ -441,6 +441,87 @@ function mockRecall(cue: Cue, k: number): Suggestion[] {
       reasons,
     };
   });
+}
+
+function mockGraph(focus: number | null, limit: number): GraphData {
+  if (limit <= 0) return { nodes: [], edges: [] };
+
+  const selected = new Set<number>();
+
+  if (focus !== null) {
+    const focusMem = memories.find((m) => m.id === focus);
+    if (!focusMem) return { nodes: [], edges: [] };
+    selected.add(focus);
+
+    const rankNbrs = (id: number): number[] => {
+      const weights = new Map<number, number>();
+      for (const e of edgesOf(id)) {
+        weights.set(e.other, (weights.get(e.other) ?? 0) + e.weight);
+      }
+      return Array.from(weights.entries())
+        .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+        .map(([other]) => other);
+    };
+
+    const hop1: number[] = [];
+    for (const other of rankNbrs(focus)) {
+      if (selected.size >= limit) break;
+      if (!selected.has(other)) {
+        selected.add(other);
+        hop1.push(other);
+      }
+    }
+
+    if (selected.size < limit) {
+      const hop2Weights = new Map<number, number>();
+      for (const n1 of hop1) {
+        for (const e of edgesOf(n1)) {
+          if (!selected.has(e.other)) {
+            hop2Weights.set(e.other, (hop2Weights.get(e.other) ?? 0) + e.weight);
+          }
+        }
+      }
+      const hop2 = Array.from(hop2Weights.entries()).sort(
+        (a, b) => b[1] - a[1] || a[0] - b[0],
+      );
+      for (const [other] of hop2) {
+        if (selected.size >= limit) break;
+        selected.add(other);
+      }
+    }
+  } else {
+    const top = [...memories]
+      .sort((a, b) => b.uses - a.uses || b.updated_at - a.updated_at || a.id - b.id)
+      .slice(0, limit);
+    for (const m of top) {
+      selected.add(m.id);
+    }
+  }
+
+  const nodes: GraphNode[] = memories
+    .filter((m) => selected.has(m.id))
+    .sort((a, b) => a.id - b.id)
+    .map((m) => ({ id: m.id, title: m.title, uses: m.uses }));
+
+  const edgeMap = new Map<string, GraphEdge>();
+  for (const e of edges) {
+    if (e.kind === "block") continue;
+    if (!selected.has(e.a) || !selected.has(e.b) || e.a === e.b) continue;
+    const [a, b] = pair(e.a, e.b);
+    const kind: "linked" | "learned" = e.kind === "link" ? "linked" : "learned";
+    const key = `${a}:${b}:${kind}`;
+    const existing = edgeMap.get(key);
+    if (existing) {
+      existing.weight = Math.max(existing.weight, e.weight);
+    } else {
+      edgeMap.set(key, { a, b, kind, weight: e.weight });
+    }
+  }
+
+  const outEdges = Array.from(edgeMap.values()).sort(
+    (x, y) => x.a - y.a || x.b - y.b || x.kind.localeCompare(y.kind),
+  );
+  return { nodes, edges: outEdges };
 }
 
 export async function mockPickDirectory(): Promise<string | null> {
@@ -656,6 +737,31 @@ export async function mockInvoke<T>(
 
     case "data_version":
       return dataVer as T;
+
+    case "memory_by_title": {
+      const needle = String(args.title ?? "").trim().toLowerCase();
+      if (!needle) return null as T;
+      const sorted = [...memories].sort(
+        (a, b) => b.updated_at - a.updated_at || b.id - a.id,
+      );
+      const found = sorted.find((m) => m.title.trim().toLowerCase() === needle);
+      if (!found) return null as T;
+      const summary: MemorySummary = {
+        id: found.id,
+        title: found.title,
+        updated_at: found.updated_at,
+        uses: found.uses,
+      };
+      return summary as T;
+    }
+
+    case "graph": {
+      const rawFocus = args.focus;
+      const focus =
+        rawFocus === null || rawFocus === undefined ? null : Number(rawFocus);
+      const limit = Number(args.limit ?? 120);
+      return mockGraph(focus, limit) as T;
+    }
 
     case "mcp_config": {
       const exe = "C:\\Program Files\\Active Memory\\amem-mcp.exe";

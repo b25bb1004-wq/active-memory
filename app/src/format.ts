@@ -1,4 +1,12 @@
-import type { ImportReport, Reason, Stats } from "./types";
+import type { Edge, ImportReport, Reason, Stats } from "./types";
+
+export interface GroupedConnection {
+  other: number;
+  otherTitle: string;
+  linkEdge: Edge | null;
+  hebbEdge: Edge | null;
+  totalWeight: number;
+}
 
 export function formatStats(stats: Stats): string {
   const memLabel = stats.memories === 1 ? "memory" : "memories";
@@ -53,4 +61,52 @@ export function formatImportSummary(report: ImportReport): string {
 export function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? path;
+}
+
+export function groupConnections(edges: ReadonlyArray<Edge>): GroupedConnection[] {
+  const byOther = new Map<number, GroupedConnection>();
+  for (const edge of edges) {
+    let group = byOther.get(edge.other);
+    if (!group) {
+      group = {
+        other: edge.other,
+        otherTitle: edge.other_title,
+        linkEdge: null,
+        hebbEdge: null,
+        totalWeight: 0,
+      };
+      byOther.set(edge.other, group);
+    }
+    if (edge.kind === "link") {
+      group.linkEdge = edge;
+    } else if (edge.kind === "hebb") {
+      group.hebbEdge = edge;
+    }
+    group.totalWeight += edge.weight;
+  }
+  return Array.from(byOther.values()).sort(
+    (a, b) => b.totalWeight - a.totalWeight || a.other - b.other,
+  );
+}
+
+export function formatLearnedToast(
+  before: ReadonlyArray<Edge>,
+  after: ReadonlyArray<Edge>,
+  currentTitle: string,
+): string | null {
+  const prevCounts = new Map<number, number>();
+  for (const edge of before) {
+    if (edge.kind === "hebb") {
+      prevCounts.set(edge.other, edge.count);
+    }
+  }
+  const changed = after.filter(
+    (edge) => edge.kind === "hebb" && edge.count > (prevCounts.get(edge.other) ?? 0),
+  );
+  if (changed.length === 0) return null;
+  if (changed.length === 1) {
+    const e = changed[0];
+    return `Learned: ${currentTitle} \u2194 ${e.other_title} (used together ${e.count}x)`;
+  }
+  return `Learned ${changed.length} links from this session`;
 }

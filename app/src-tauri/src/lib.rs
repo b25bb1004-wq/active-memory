@@ -3,6 +3,7 @@ use amem_core::{
     now_ms,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use tauri::{Manager, State};
@@ -26,6 +27,27 @@ pub struct McpConfig {
     pub claude_desktop: String,
     pub claude_code: String,
     pub cursor: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphNode {
+    pub id: i64,
+    pub title: String,
+    pub uses: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphEdge {
+    pub a: i64,
+    pub b: i64,
+    pub kind: &'static str,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphData {
+    pub nodes: Vec<GraphNode>,
+    pub edges: Vec<GraphEdge>,
 }
 
 fn err_str(err: impl std::fmt::Display) -> String {
@@ -209,6 +231,200 @@ fn data_version(state: State<'_, AppState>) -> Result<i64, String> {
     store.data_version().map_err(err_str)
 }
 
+fn collect_subgraph_edges(
+    store: &Store,
+    selected: &HashSet<i64>,
+    cached: &HashMap<i64, Vec<Edge>>,
+    now: i64,
+) -> Result<Vec<GraphEdge>, String> {
+    let mut merged: BTreeMap<(i64, i64, &'static str), f64> = BTreeMap::new();
+    let mut ids: Vec<i64> = selected.iter().copied().collect();
+    ids.sort_unstable();
+
+    for id in ids {
+        let fetched;
+        let edges = match cached.get(&id) {
+            Some(list) => list.as_slice(),
+            None => {
+                fetched = store.neighbors(id, now).map_err(err_str)?;
+                fetched.as_slice()
+            }
+        };
+        for edge in edges {
+            if edge.other == id || !selected.contains(&edge.other) {
+                continue;
+            }
+            let (a, b) = if id < edge.other {
+                (id, edge.other)
+            } else {
+                (edge.other, id)
+            };
+            let kind = match edge.kind.as_str() {
+                "link" => "linked",
+                "hebb" => "learned",
+                _ => continue,
+            };
+            merged
+                .entry((a, b, kind))
+                .and_modify(|w| *w = w.max(edge.weight))
+                .or_insert(edge.weight);
+        }
+    }
+
+    Ok(merged
+        .into_iter()
+        .map(|((a, b, kind), weight)| GraphEdge { a, b, kind, weight })
+        .collect())
+}
+
+fn ranked_neighbors(edges: &[Edge]) -> Vec<(i64, f64)> {
+    let mut weights: HashMap<i64, f64> = HashMap::new();
+    for edge in edges {
+        *weights.entry(edge.other).or_insert(0.0) += edge.weight;
+    }
+    let mut list: Vec<(i64, f64)> = weights.into_iter().collect();
+    list.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(&y.0)));
+    list
+}
+
+fn build_graph(store: &Store, focus: Option<i64>, limit: usize) -> Result<GraphData, String> {
+    if limit == 0 {
+        return Ok(GraphData {
+            nodes: Vec::new(),
+            edges: Vec::new(),
+        });
+    }
+    let now = now_ms();
+
+    if let Some(focus_id) = focus {
+        let Some(focus_mem) = store.get(focus_id).map_err(err_str)? else {
+            return Ok(GraphData {
+                nodes: Vec::new(),
+                edges: Vec::new(),
+            });
+        };
+
+        let mut selected: HashSet<i64> = HashSet::new();
+        let mut cached: HashMap<i64, Vec<Edge>> = HashMap::new();
+        selected.insert(focus_id);
+
+        let focus_edges = store.neighbors(focus_id, now).map_err(err_str)?;
+        let mut hop1: Vec<i64> = Vec::new();
+        for (other, _) in ranked_neighbors(&focus_edges) {
+            if selected.len() >= limit {
+                break;
+            }
+            if selected.insert(other) {
+                hop1.push(other);
+            }
+        }
+        cached.insert(focus_id, focus_edges);
+
+        if selected.len() < limit {
+            let mut hop2_scores: HashMap<i64, f64> = HashMap::new();
+            for n1 in &hop1 {
+                let n1_edges = store.neighbors(*n1, now).map_err(err_str)?;
+                for edge in &n1_edges {
+                    if !selected.contains(&edge.other) {
+                        *hop2_scores.entry(edge.other).or_insert(0.0) += edge.weight;
+                    }
+                }
+                cached.insert(*n1, n1_edges);
+            }
+            let mut hop2: Vec<(i64, f64)> = hop2_scores.into_iter().collect();
+            hop2.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(&y.0)));
+            for (other, _) in hop2 {
+                if selected.len() >= limit {
+                    break;
+                }
+                selected.insert(other);
+            }
+        }
+
+        let mut nodes = Vec::with_capacity(selected.len());
+        let mut ordered_ids: Vec<i64> = selected.iter().copied().collect();
+        ordered_ids.sort_unstable();
+        for id in ordered_ids {
+            if id == focus_id {
+                nodes.push(GraphNode {
+                    id: focus_mem.id,
+                    title: focus_mem.title.clone(),
+                    uses: focus_mem.uses,
+                });
+            } else if let Some(mem) = store.get(id).map_err(err_str)? {
+                nodes.push(GraphNode {
+                    id: mem.id,
+                    title: mem.title,
+                    uses: mem.uses,
+                });
+            }
+        }
+        let valid_ids: HashSet<i64> = nodes.iter().map(|n| n.id).collect();
+        let edges = collect_subgraph_edges(store, &valid_ids, &cached, now)?;
+        return Ok(GraphData { nodes, edges });
+    }
+
+    let total = store.stats().map_err(err_str)?.memories.max(0) as usize;
+    if total == 0 {
+        return Ok(GraphData {
+            nodes: Vec::new(),
+            edges: Vec::new(),
+        });
+    }
+    let mut all = store.list_recent(total).map_err(err_str)?;
+    all.sort_by(|a, b| {
+        b.uses
+            .cmp(&a.uses)
+            .then(b.updated_at.cmp(&a.updated_at))
+            .then(a.id.cmp(&b.id))
+    });
+    all.truncate(limit);
+    all.sort_by_key(|m| m.id);
+
+    let selected: HashSet<i64> = all.iter().map(|m| m.id).collect();
+    let nodes: Vec<GraphNode> = all
+        .into_iter()
+        .map(|m| GraphNode {
+            id: m.id,
+            title: m.title,
+            uses: m.uses,
+        })
+        .collect();
+    let cached = HashMap::new();
+    let edges = collect_subgraph_edges(store, &selected, &cached, now)?;
+    Ok(GraphData { nodes, edges })
+}
+
+#[tauri::command]
+fn memory_by_title(
+    title: String,
+    state: State<'_, AppState>,
+) -> Result<Option<MemorySummary>, String> {
+    let needle = title.trim().to_lowercase();
+    if needle.is_empty() {
+        return Ok(None);
+    }
+    let store = lock_store(&state)?;
+    let total = store.stats().map_err(err_str)?.memories.max(0) as usize;
+    if total == 0 {
+        return Ok(None);
+    }
+    let all = store.list_recent(total).map_err(err_str)?;
+    Ok(all
+        .into_iter()
+        .find(|m| m.title.trim().to_lowercase() == needle))
+}
+
+#[tauri::command]
+fn graph(
+    focus: Option<i64>,
+    limit: usize,
+    state: State<'_, AppState>,
+) -> Result<GraphData, String> {
+    let store = lock_store(&state)?;
+    build_graph(&store, focus, limit)
+}
+
 #[tauri::command]
 fn mcp_config(state: State<'_, AppState>) -> Result<McpConfig, String> {
     build_mcp_config(find_mcp_exe(), &state.db_path)
@@ -249,6 +465,8 @@ pub fn run() {
             stats,
             data_version,
             mcp_config,
+            memory_by_title,
+            graph,
         ])
         .run(tauri::generate_context!());
 

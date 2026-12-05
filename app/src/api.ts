@@ -3,6 +3,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type {
   Cue,
   Edge,
+  GraphData,
   Hit,
   ImportReport,
   McpConfig,
@@ -68,4 +69,8 @@ export const api = {
   stats: () => call<Stats>("stats"),
   dataVersion: () => call<number>("data_version"),
   mcpConfig: () => call<McpConfig>("mcp_config"),
+  memoryByTitle: (title: string) =>
+    call<MemorySummary | null>("memory_by_title", { title }),
+  graph: (focus: number | null, limit = 120) =>
+    call<GraphData>("graph", { focus, limit }),
 };

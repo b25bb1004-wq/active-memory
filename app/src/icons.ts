@@ -16,7 +16,12 @@ export type IconName =
   | "panelRight"
   | "sparkles"
   | "fileText"
-  | "alert";
+  | "alert"
+  | "edit"
+  | "network"
+  | "info"
+  | "minus"
+  | "maximize";
 
 type ShapeDef =
   | ["path", string]
@@ -109,6 +114,32 @@ const ICONS: Record<IconName, ShapeDef[]> = {
     ["circle", 12, 12, 9],
     ["line", 12, 8, 12, 12],
     ["line", 12, 16, 12.01, 16],
+  ],
+  edit: [
+    ["path", "M12 20h9"],
+    ["path", "M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"],
+  ],
+  network: [
+    ["circle", 5, 12, 2.25],
+    ["circle", 12, 5, 2.25],
+    ["circle", 19, 12, 2.25],
+    ["circle", 12, 19, 2.25],
+    ["line", 6.6, 10.4, 10.4, 6.6],
+    ["line", 13.6, 6.6, 17.4, 10.4],
+    ["line", 6.6, 13.6, 10.4, 17.4],
+    ["line", 13.6, 17.4, 17.4, 13.6],
+  ],
+  info: [
+    ["circle", 12, 12, 9],
+    ["line", 12, 16, 12, 12],
+    ["line", 12, 8, 12.01, 8],
+  ],
+  minus: [["line", 5, 12, 19, 12]],
+  maximize: [
+    ["polyline", "15 3 21 3 21 9"],
+    ["polyline", "9 21 3 21 3 15"],
+    ["line", 21, 3, 14, 10],
+    ["line", 3, 21, 10, 14],
   ],
 };
 

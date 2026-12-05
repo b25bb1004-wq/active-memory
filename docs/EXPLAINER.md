@@ -21,11 +21,11 @@ The full tables are in `results/`. Every number is recall@10 with a 95% confiden
 - The benchmark caught a flaw in the project's first design. The v1 spreading (personalised PageRank) let unlinked memories keep all their activation while linked ones passed half of theirs on, so used memories sank: learned links scored -2.0 there. The fix was to let spreading only add (v2). v1 is kept as a switch so the failure can be reproduced exactly.
 
 **Git co-change** (flask, fastapi and ripgrep histories, 4008 commits replayed in order; open one file of a commit, predict the other files it touched, learning only from earlier commits). Here reuse really recurs:
-- Learned co-use links beat "most often changed files" by +22.5 points (+18.8 to +26.4), and won in all 73 blocks of commits. They beat "most recently changed" by +18.2, and "files in the same folder" by +25.7 (same-folder alone does worse than recency), so the gain is learned, not repo layout.
-- Fading old links helped: +2.1 (+0.9 to +3.4).
-- Spreading beyond direct neighbours did not help: -1.2 (-2.3 to -0.1). Direct learned links do the work.
+- Learning which files go together beats "most often changed" by about 22 points recall@10, in all 73 blocks of commits, and beats "same folder" by about 26. But plain co-occurrence counting (how many earlier commits had both files, known since co-change mining in 2004) gets almost all of that: 58.7 against 59.4 for the Hebbian links.
+- What the Hebbian form adds is fading: links that fade over 30 days beat raw counts by +2.9 (+1.5 to +4.3), clearly in flask and ripgrep, not at all in fastapi.
+- Spreading beyond direct neighbours did not help: -1.2 (-2.3 to -0.1).
 
-**The conclusion:** learning from use works where use repeats (a working folder, a codebase, a research project), and does nothing where it does not. The multi-hop spreading expected to matter added nothing in either benchmark, so it stays a small feature, not the headline.
+**The conclusion:** learning from use works where use repeats (a working folder, a codebase, a research project) and does nothing where it does not; most of the gain is co-occurrence counting, and fading old links adds a few points on top. The multi-hop spreading expected to matter added nothing in either benchmark, so it stays a small feature, not the headline.
 
 ## What is not new
 Hebbian memory graphs for AI agents (HeLa-Mem, arXiv 2604.16839), spreading activation over agent memory (SYNAPSE, arXiv 2601.02744), ACT-R's use-based strength and spreading (Anderson, 1990s), and co-change mining of version histories (Zimmermann et al., ICSE 2004) all come first. What this project adds is a working, installable tool (a desktop app plus an MCP server sharing one memory) and a careful ablation that separates structure, popularity, recency and learning, including a reported failure of its own first design.

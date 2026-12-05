@@ -36,14 +36,15 @@ Recall@10 (share of the needed items found in the top 10). Brackets are 95% conf
 
 **Git co-change** (flask, fastapi, ripgrep; 4008 commits replayed in order; open one file of a commit, predict the others, learning only from earlier commits):
 
-| Ranking | R@10 | vs learned links |
+| Ranking | R@10 | Comparison |
 |---|---|---|
 | Same folder, then recent | 33.8 | |
 | Most often changed | 36.9 | |
 | Most recently changed | 41.3 | |
-| Learned co-use links | 59.4 | +22.5 [+18.8, +26.4] over most often, 73/0/0 |
-| Learned links + 30-day fading | **61.6** | +2.1 [+0.9, +3.4] over no fading |
-| Learned links + 3-hop spreading | 58.3 | -1.2 [-2.3, -0.1] vs direct only |
+| Raw co-change counts (classic co-change mining) | 58.7 | +21.8 [+18.3, +25.5] over most often, 73/0/0 |
+| Hebbian co-use links | 59.4 | +0.7 [+0.2, +1.3] over raw counts |
+| Hebbian links + 30-day fading | **61.6** | +2.9 [+1.5, +4.3] over raw counts, 51/22 blocks |
+| Hebbian + fading + 3-hop spreading (app default) | 61.1 | spreading -0.5 vs direct links |
 
 **LoCoMo** (10 long chat histories, 1535 questions, adversarial category excluded):
 
@@ -55,9 +56,9 @@ Recall@10 (share of the needed items found in the top 10). Brackets are 95% conf
 | + learned links, realistic feedback | 58.7 | -0.3 [-0.8, +0.2] |
 | + learned links, perfect feedback | 60.2 | +1.2 [+0.7, +1.7], but popularity alone gives +0.8 |
 
-Reading: learning from use pays off where use repeats (a codebase), not where it rarely does (only 8.5% of LoCoMo's needed turn pairs were ever used together earlier). Multi-hop spreading added nothing in either benchmark. The first spreading design (personalised PageRank) made used memories sink and scored -2.0 with perfect feedback; it is kept as `amem-bench --v1` so the failure reproduces exactly.
+Reading: learning which items go together is mostly co-occurrence counting, and it pays off where use repeats (a codebase), not where it rarely does (only 8.5% of LoCoMo's needed turn pairs were ever used together earlier). What the Hebbian form adds over plain counts is fading of old links (+2.9). Multi-hop spreading added nothing in either benchmark; the app keeps 3 hops so notes without direct links still get suggestions, at a cost of 0.5 points here. The first spreading design (personalised PageRank) made used memories sink and scored -2.0 with perfect feedback; it is kept as `amem-bench --v1` so the failure reproduces.
 
-Reproduce: `cargo run --release -p amem-bench` (LoCoMo, data in `data/locomo/locomo10.json`), `cargo run --release -p amem-bench --bin cochange -- --repo <git clone> --name <label>`, then `python scripts/score.py <jsonl> [--compare cochange]`.
+Reproduce: `cargo run --release -p amem-bench` (LoCoMo: put `locomo10.json` from the snap-research/locomo GitHub repo in `data/locomo/`), `cargo run --release -p amem-bench --bin cochange -- --repo <git clone> --name <label>`, then `python scripts/score.py <jsonl> [--compare cochange]`.
 
 ## Layout
 `crates/amem-core` memory store, learning and recall (the contract is `src/lib.rs`) · `crates/amem-mcp` MCP stdio server · `crates/amem-bench` benchmarks · `app/` desktop app · `docs/SPEC.md` exact spec · `LOOP.md` build log.

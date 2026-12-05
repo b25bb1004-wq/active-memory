@@ -56,7 +56,7 @@ struct Arm {
     name: &'static str,
     steps: usize,
     tau_days: f64, // 0 = no graph (popularity or recency arm)
-    kind: u8,      // 0 graph, 1 frequency, 2 recency, 3 same directory (then recency)
+    kind: u8, // 0 graph, 1 frequency, 2 recency, 3 same directory, 4 raw co-change count (Zimmermann-style)
 }
 
 const ARMS: &[Arm] = &[
@@ -77,6 +77,12 @@ const ARMS: &[Arm] = &[
         steps: 0,
         tau_days: 0.0,
         kind: 3,
+    },
+    Arm {
+        name: "cocount",
+        steps: 0,
+        tau_days: 0.0,
+        kind: 4,
     },
     Arm {
         name: "hebb_direct",
@@ -130,6 +136,7 @@ fn run(name: &str, cs: &[Commit], arm: Arm) -> Result<Vec<serde_json::Value>> {
     let mut id_of: HashMap<String, i64> = HashMap::new();
     let mut path_of: HashMap<i64, String> = HashMap::new();
     let mut uses: HashMap<i64, (i64, i64)> = HashMap::new(); // id -> (count, last ms)
+    let mut pairs: HashMap<(i64, i64), i64> = HashMap::new(); // co-change counts, key (min, max)
     let mut rows = Vec::new();
     for (i, c) in cs.iter().enumerate() {
         if c.files.is_empty() || c.files.len() > MAX_FILES {
@@ -166,7 +173,8 @@ fn run(name: &str, cs: &[Commit], arm: Arm) -> Result<Vec<serde_json::Value>> {
                             let key = match k {
                                 1 => (0, n),
                                 2 => (0, last),
-                                _ => (shared_dirs(cue_path, &path_of[&id]), last),
+                                3 => (shared_dirs(cue_path, &path_of[&id]), last),
+                                _ => (0, *pairs.get(&(cue.min(id), cue.max(id))).unwrap_or(&0)),
                             };
                             (id, key)
                         })
@@ -189,6 +197,7 @@ fn run(name: &str, cs: &[Commit], arm: Arm) -> Result<Vec<serde_json::Value>> {
             }));
         }
         // learn from the commit (after scoring it)
+        let mut ids_here = Vec::with_capacity(c.files.len());
         for (j, f) in c.files.iter().enumerate() {
             let id = match id_of.get(f) {
                 Some(&id) => id,
@@ -202,6 +211,14 @@ fn run(name: &str, cs: &[Commit], arm: Arm) -> Result<Vec<serde_json::Value>> {
             store.touch_at(id, &format!("c{i}"), c.t_ms + j as i64)?;
             let u = uses.entry(id).or_insert((0, 0));
             *u = (u.0 + 1, c.t_ms);
+            ids_here.push(id);
+        }
+        for (x, &a) in ids_here.iter().enumerate() {
+            for &b in &ids_here[x + 1..] {
+                if a != b {
+                    *pairs.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+                }
+            }
         }
     }
     Ok(rows)

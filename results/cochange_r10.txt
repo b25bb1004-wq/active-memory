@@ -5,8 +5,9 @@ hebb_direct               0.5943         nan         nan         nan         nan
 freq                      0.3691         nan         nan         nan         nan         nan
 recent                    0.4127         nan         nan         nan         nan         nan
 same_dir                  0.3378         nan         nan         nan         nan         nan
-hebb_spread               0.5827         nan         nan         nan         nan         nan
+cocount                   0.5869         nan         nan         nan         nan         nan
 hebb_direct_decay         0.6156         nan         nan         nan         nan         nan
+hebb_spread               0.5830         nan         nan         nan         nan         nan
 hebb_spread_decay         0.6114         nan         nan         nan         nan         nan
 
 questions in total: 4008
@@ -15,10 +16,13 @@ comparison                                          delta     95% CI (cluster)  
 hebb_direct - freq                                +0.2252 [+0.1882, +0.2641]*       73/0/0  learned co-use links vs popularity
 hebb_direct - recent                              +0.1816 [+0.1502, +0.2165]*       69/4/0  learned co-use links vs recency
 hebb_direct - same_dir                            +0.2565 [+0.2199, +0.2942]*       71/2/0  learned co-use links vs same folder
-same_dir - recent                                 -0.0750 [-0.1091, -0.0412]*      24/47/2  same folder vs recency
-hebb_spread - hebb_direct                         -0.0116 [-0.0233, -0.0009]*      34/38/1  spreading (3 hops) vs direct links
-hebb_direct_decay - hebb_direct                   +0.0213 [+0.0095, +0.0337]*      44/26/3  decay (tau 30 days) vs none
-hebb_spread_decay - hebb_spread                   +0.0287 [+0.0128, +0.0444]*      45/28/0  decay with spreading
-hebb_spread_decay - recent                        +0.1986 [+0.1739, +0.2259]*       73/0/0  full mechanism vs recency
+hebb_direct - cocount                             +0.0074 [+0.0023, +0.0127]*      44/26/3  Hebbian links vs raw co-change counts
+hebb_direct_decay - cocount                       +0.0288 [+0.0150, +0.0428]*      51/22/0  Hebbian + fading vs raw co-change counts
+cocount - freq                                    +0.2178 [+0.1834, +0.2547]*       73/0/0  raw co-change counts vs popularity
+same_dir - recent                                 -0.0750 [-0.1085, -0.0410]*      24/47/2  same folder vs recency
+hebb_spread - hebb_direct                         -0.0113 [-0.0227, -0.0003]*      34/38/1  spreading (3 hops) vs direct links
+hebb_direct_decay - hebb_direct                   +0.0213 [+0.0092, +0.0339]*      44/26/3  decay (tau 30 days) vs none
+hebb_spread_decay - hebb_spread                   +0.0284 [+0.0126, +0.0442]*      45/28/0  decay with spreading
+hebb_spread_decay - recent                        +0.1986 [+0.1753, +0.2252]*       73/0/0  full mechanism vs recency
 
 * = 95% CI excludes 0. A claim also needs most conversations to agree (+/-/= counts).

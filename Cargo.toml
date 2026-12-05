@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/amem-core", "crates/amem-mcp", "crates/amem-bench", "app/src-tauri"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+# Smaller, faster release builds (https://tauri.app/concept/size/)
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

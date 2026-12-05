@@ -1,0 +1,40 @@
+{
+ "permissions": {
+  "allow": [
+   "command(tools/suit.cmd ping)",
+   "command(tools\\suit.cmd ping)",
+   "command(.\tools\\suit.cmd ping)",
+   "command(./tools/suit.cmd ping)",
+   "command(tools/suit.cmd core)",
+   "command(tools\\suit.cmd core)",
+   "command(.\tools\\suit.cmd core)",
+   "command(./tools/suit.cmd core)",
+   "command(tools/suit.cmd mcp)",
+   "command(tools\\suit.cmd mcp)",
+   "command(.\tools\\suit.cmd mcp)",
+   "command(./tools/suit.cmd mcp)",
+   "command(tools/suit.cmd smoke)",
+   "command(tools\\suit.cmd smoke)",
+   "command(.\tools\\suit.cmd smoke)",
+   "command(./tools/suit.cmd smoke)",
+   "command(tools/suit.cmd app)",
+   "command(tools\\suit.cmd app)",
+   "command(.\tools\\suit.cmd app)",
+   "command(./tools/suit.cmd app)",
+   "command(tools/suit.cmd tauri-info)",
+   "command(tools\\suit.cmd tauri-info)",
+   "command(.\tools\\suit.cmd tauri-info)",
+   "command(./tools/suit.cmd tauri-info)",
+   "mcp(context7)",
+   "mcp(context7/*)",
+   "mcp(context7/resolve-library-id)",
+   "mcp(context7/query-docs)",
+   "mcp(context7:resolve-library-id)",
+   "mcp(context7:query-docs)",
+   "mcp(context7__resolve-library-id)",
+   "mcp(context7__query-docs)",
+   "mcp(resolve-library-id)",
+   "mcp(query-docs)"
+  ]
+ }
+}

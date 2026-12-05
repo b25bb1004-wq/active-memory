@@ -2,42 +2,442 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="/src/styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri App</title>
-    <script type="module" src="/src/main.ts" defer></script>
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Active Memory</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts"></script>
   </head>
-
   <body>
-    <main class="container">
-      <h1>Welcome to Tauri</h1>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand">
+            <span class="brand-icon" id="brand-icon"></span>
+            <span class="brand-name">Active Memory</span>
+          </div>
+          <div class="topbar-actions" role="toolbar" aria-label="Memory actions">
+            <button
+              type="button"
+              id="btn-new"
+              class="btn btn-primary"
+              title="New memory (Ctrl+N)"
+            >
+              <span class="btn-icon" data-icon="plus"></span>
+              <span>New memory</span>
+            </button>
+            <button
+              type="button"
+              id="btn-import"
+              class="btn"
+              title="Import an Obsidian or markdown folder"
+            >
+              <span class="btn-icon" data-icon="folder"></span>
+              <span>Import folder</span>
+            </button>
+            <button
+              type="button"
+              id="btn-resync"
+              class="btn"
+              disabled
+              title="Import a folder first to enable re-sync"
+            >
+              <span class="btn-icon" data-icon="refresh"></span>
+              <span>Re-sync</span>
+            </button>
+            <button
+              type="button"
+              id="btn-connect"
+              class="btn"
+              title="Connect Claude Desktop, Claude Code, or Cursor"
+            >
+              <span class="btn-icon" data-icon="plug"></span>
+              <span>Connect AI</span>
+            </button>
+          </div>
+        </div>
 
-      <div class="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/src/assets/vite.svg" class="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img
-            src="/src/assets/tauri.svg"
-            class="logo tauri"
-            alt="Tauri logo"
-          />
-        </a>
-        <a href="https://www.typescriptlang.org/docs" target="_blank">
-          <img
-            src="/src/assets/typescript.svg"
-            class="logo typescript"
-            alt="typescript logo"
-          />
-        </a>
+        <div class="topbar-right">
+          <p class="stats-line" id="stats-line" aria-live="polite"></p>
+          <button
+            type="button"
+            id="btn-toggle-recall"
+            class="btn recall-toggle"
+            aria-expanded="false"
+            aria-controls="recall-pane"
+            title="Toggle Comes to mind panel"
+          >
+            <span class="btn-icon" data-icon="panelRight"></span>
+            <span>Comes to mind</span>
+            <span class="badge-mono" id="recall-toggle-count">0</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="left-pane" aria-label="Search and memory list">
+          <div class="search-wrap">
+            <span class="search-icon" data-icon="search"></span>
+            <input
+              id="search-input"
+              class="search-input"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Search memories..."
+              aria-label="Search memories"
+              aria-autocomplete="list"
+              aria-controls="memory-list"
+            />
+            <kbd class="search-kbd" id="search-kbd">Ctrl+K</kbd>
+            <button
+              type="button"
+              id="btn-clear-search"
+              class="icon-btn search-clear"
+              aria-label="Clear search"
+              title="Clear search"
+              hidden
+            ></button>
+          </div>
+
+          <div class="pane-section-head">
+            <h2 id="list-heading" class="section-label">Recent</h2>
+            <span id="list-count" class="count-mono">0</span>
+          </div>
+
+          <div class="list-scroll">
+            <ul
+              id="memory-list"
+              class="memory-list"
+              role="listbox"
+              aria-labelledby="list-heading"
+            ></ul>
+            <div id="list-empty" class="list-empty" hidden></div>
+          </div>
+
+          <p class="left-stats" id="left-stats" aria-hidden="true"></p>
+        </aside>
+
+        <main class="center-pane" id="center-pane">
+          <section id="empty-state" class="empty-state" aria-label="Getting started">
+            <div class="empty-inner">
+              <h1 class="empty-title">Active Memory</h1>
+              <p class="empty-lead">
+                Notes and context that surface related memories as you read, write, and search.
+              </p>
+
+              <div class="first-run-list">
+                <button type="button" id="empty-import" class="action-card">
+                  <span class="action-card-icon" data-icon="folder"></span>
+                  <span class="action-card-copy">
+                    <span class="action-card-title">Import an Obsidian or markdown folder</span>
+                    <span class="action-card-desc">
+                      Index .md files locally and convert [[wikilinks]] into links.
+                    </span>
+                  </span>
+                </button>
+
+                <button type="button" id="empty-new" class="action-card">
+                  <span class="action-card-icon" data-icon="fileText"></span>
+                  <span class="action-card-copy">
+                    <span class="action-card-title">Write your first memory</span>
+                    <span class="action-card-desc">
+                      Create a plain-text Markdown note and build connections over time.
+                    </span>
+                  </span>
+                </button>
+
+                <button type="button" id="empty-connect" class="action-card">
+                  <span class="action-card-icon" data-icon="plug"></span>
+                  <span class="action-card-copy">
+                    <span class="action-card-title">Connect your AI</span>
+                    <span class="action-card-desc">
+                      Copy the local MCP config for Claude Desktop, Claude Code, or Cursor.
+                    </span>
+                  </span>
+                </button>
+              </div>
+
+              <p class="shortcut-strip">
+                <kbd>Ctrl+K</kbd> Search
+                <span class="sep" aria-hidden="true">&middot;</span>
+                <kbd>Ctrl+N</kbd> New memory
+                <span class="sep" aria-hidden="true">&middot;</span>
+                <kbd>Ctrl+S</kbd> Save
+                <span class="sep" aria-hidden="true">&middot;</span>
+                <kbd>Esc</kbd> Back to search
+              </p>
+            </div>
+          </section>
+
+          <section id="editor-view" class="editor-view" hidden aria-label="Memory editor">
+            <div id="unsaved-banner" class="inline-banner" role="alert" hidden>
+              <span class="inline-banner-text">You have unsaved changes in this memory.</span>
+              <div class="inline-banner-actions">
+                <button type="button" id="btn-guard-save" class="btn btn-primary btn-sm">
+                  Save &amp; continue
+                </button>
+                <button type="button" id="btn-guard-discard" class="btn btn-danger-ghost btn-sm">
+                  Discard
+                </button>
+                <button type="button" id="btn-guard-cancel" class="btn btn-sm">
+                  Stay
+                </button>
+              </div>
+            </div>
+
+            <div class="editor-header">
+              <div class="editor-meta" id="editor-meta"></div>
+
+              <div class="editor-actions">
+                <span id="unsaved-marker" class="unsaved-marker" hidden>
+                  <span class="unsaved-dot" aria-hidden="true"></span>
+                  <span>Unsaved</span>
+                </span>
+
+                <button
+                  type="button"
+                  id="btn-save"
+                  class="btn btn-primary btn-sm"
+                  disabled
+                  title="Save memory (Ctrl+S)"
+                >
+                  <span class="btn-icon" data-icon="save"></span>
+                  <span>Save</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="btn-discard-draft"
+                  class="btn btn-sm"
+                  hidden
+                >
+                  Discard
+                </button>
+
+                <button
+                  type="button"
+                  id="btn-delete"
+                  class="btn btn-danger-ghost btn-sm"
+                  title="Delete memory"
+                >
+                  <span class="btn-icon" data-icon="trash"></span>
+                  <span>Delete</span>
+                </button>
+
+                <div id="delete-confirm" class="delete-confirm" role="group" aria-label="Confirm deletion" hidden>
+                  <span class="delete-confirm-text">Delete?</span>
+                  <button type="button" id="btn-delete-confirm" class="btn btn-danger btn-sm">
+                    Confirm
+                  </button>
+                  <button type="button" id="btn-delete-cancel" class="btn btn-sm">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="editor-scroll">
+              <div class="editor-doc">
+                <label class="sr-only" for="editor-title">Memory title</label>
+                <input
+                  id="editor-title"
+                  class="editor-title"
+                  type="text"
+                  placeholder="Untitled memory"
+                  autocomplete="off"
+                />
+
+                <label class="sr-only" for="editor-body">Memory body</label>
+                <div class="editor-body-wrap" id="editor-body-wrap" data-replicated-value="">
+                  <textarea
+                    id="editor-body"
+                    class="editor-body"
+                    placeholder="Write in plain-text Markdown..."
+                    rows="10"
+                  ></textarea>
+                </div>
+
+                <section
+                  id="connections-section"
+                  class="connections"
+                  aria-labelledby="connections-heading"
+                >
+                  <div class="connections-head">
+                    <div class="connections-title-row">
+                      <h2 id="connections-heading" class="section-label">Connections</h2>
+                      <span id="connections-count" class="count-mono">0</span>
+                    </div>
+                    <button
+                      type="button"
+                      id="btn-add-link"
+                      class="btn btn-sm"
+                      aria-expanded="false"
+                      aria-controls="link-picker"
+                    >
+                      <span class="btn-icon" data-icon="link"></span>
+                      <span>Add link</span>
+                    </button>
+                  </div>
+
+                  <div id="link-picker" class="link-picker" hidden>
+                    <div class="link-picker-row">
+                      <label class="sr-only" for="link-search">Find memory to link</label>
+                      <input
+                        id="link-search"
+                        class="link-search-input"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="Filter memories to link..."
+                      />
+                      <button
+                        type="button"
+                        id="btn-close-link-picker"
+                        class="icon-btn"
+                        aria-label="Close link picker"
+                        title="Close"
+                      ></button>
+                    </div>
+                    <ul id="link-candidates" class="link-candidates"></ul>
+                  </div>
+
+                  <ul id="connections-list" class="connections-list"></ul>
+                  <p id="connections-empty" class="quiet-empty" hidden>
+                    No connections yet. Open related memories together or add a link above.
+                  </p>
+                </section>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <div id="recall-backdrop" class="recall-backdrop" hidden></div>
+
+        <aside
+          class="right-pane"
+          id="recall-pane"
+          aria-labelledby="recall-heading"
+        >
+          <div class="recall-head">
+            <div class="recall-head-left">
+              <h2 id="recall-heading" class="section-label">Comes to mind</h2>
+              <span id="recall-count" class="count-mono">0</span>
+            </div>
+            <button
+              type="button"
+              id="btn-close-recall"
+              class="icon-btn recall-close"
+              aria-label="Close Comes to mind"
+              title="Close"
+            ></button>
+          </div>
+          <p id="recall-context" class="recall-context"></p>
+          <div class="recall-scroll">
+            <ul id="recall-list" class="recall-list"></ul>
+            <p id="recall-empty" class="quiet-empty" hidden></p>
+          </div>
+        </aside>
       </div>
-      <p>Click on the Tauri logo to learn more about the framework</p>
+    </div>
 
-      <form class="row" id="greet-form">
-        <input id="greet-input" placeholder="Enter a name..." />
-        <button type="submit">Greet</button>
-      </form>
-      <p id="greet-msg"></p>
-    </main>
+    <div
+      id="status-toast"
+      class="status-toast"
+      role="status"
+      aria-live="polite"
+      hidden
+    ></div>
+
+    <div id="connect-modal" class="modal-backdrop" hidden>
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+      >
+        <div class="modal-head">
+          <h2 id="modal-title" class="modal-title">Connect your AI</h2>
+          <button
+            type="button"
+            id="btn-close-modal"
+            class="icon-btn"
+            aria-label="Close modal"
+            title="Close"
+          ></button>
+        </div>
+
+        <div class="modal-body">
+          <div id="modal-missing-exe" class="modal-warning" role="status" hidden>
+            <span class="modal-warning-icon" data-icon="alert"></span>
+            <p>
+              The MCP server binary (<code>amem-mcp</code>) is not installed next to the app
+              executable. Place it beside Active Memory to auto-fill the full path, or update the
+              command path below.
+            </p>
+          </div>
+
+          <div class="snippet-block">
+            <div class="snippet-head">
+              <span class="snippet-label">Database path</span>
+              <button
+                type="button"
+                class="btn btn-sm btn-copy"
+                data-copy-target="modal-db-path"
+              >
+                <span class="btn-icon" data-icon="copy"></span>
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre class="snippet-code"><code id="modal-db-path"></code></pre>
+          </div>
+
+          <div class="snippet-block">
+            <div class="snippet-head">
+              <span class="snippet-label">Claude Desktop</span>
+              <button
+                type="button"
+                class="btn btn-sm btn-copy"
+                data-copy-target="snippet-claude-desktop"
+              >
+                <span class="btn-icon" data-icon="copy"></span>
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre class="snippet-code"><code id="snippet-claude-desktop"></code></pre>
+          </div>
+
+          <div class="snippet-block">
+            <div class="snippet-head">
+              <span class="snippet-label">Claude Code</span>
+              <button
+                type="button"
+                class="btn btn-sm btn-copy"
+                data-copy-target="snippet-claude-code"
+              >
+                <span class="btn-icon" data-icon="copy"></span>
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre class="snippet-code"><code id="snippet-claude-code"></code></pre>
+          </div>
+
+          <div class="snippet-block">
+            <div class="snippet-head">
+              <span class="snippet-label">Cursor</span>
+              <button
+                type="button"
+                class="btn btn-sm btn-copy"
+                data-copy-target="snippet-cursor"
+              >
+                <span class="btn-icon" data-icon="copy"></span>
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre class="snippet-code"><code id="snippet-cursor"></code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
   </body>
 </html>

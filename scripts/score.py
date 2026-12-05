@@ -23,11 +23,22 @@ COMPARE = [  # (arm, baseline, what it isolates)
 ]
 
 
+COMPARE_CC = [
+    ("hebb_direct", "freq", "learned co-use links vs popularity"),
+    ("hebb_direct", "recent", "learned co-use links vs recency"),
+    ("hebb_spread", "hebb_direct", "spreading (3 hops) vs direct links"),
+    ("hebb_direct_decay", "hebb_direct", "decay (tau 30 days) vs none"),
+    ("hebb_spread_decay", "hebb_spread", "decay with spreading"),
+    ("hebb_spread_decay", "recent", "full mechanism vs recency"),
+]
+
+
 def load(path, metric):
     """-> {arm: {(conv, q): (value averaged over orders, cat, seen_pair in file order)}}"""
     acc = defaultdict(lambda: defaultdict(list))
     meta = {}
-    for line in open(path, encoding="utf-8"):
+    lines = [l for p in path.split(",") for l in open(p, encoding="utf-8")]
+    for line in lines:
         r = json.loads(line)
         acc[r["arm"]][(r["conv"], r["q"])].append(r[metric])
         if r["order"] == 0:
@@ -58,7 +69,11 @@ def main():
     ap.add_argument("--metric", default="r10", choices=["r5", "r10", "f5", "f10"])
     ap.add_argument("--boot", type=int, default=10000)
     ap.add_argument("--subset", default="all", choices=["all", "seen_pair", "multi_hop"])
+    ap.add_argument("--compare", default="locomo", choices=["locomo", "cochange"])
     a = ap.parse_args()
+    global COMPARE
+    if a.compare == "cochange":
+        COMPARE = COMPARE_CC
     data = load(a.path, a.metric)
     rng = random.Random(0)
 
@@ -81,7 +96,7 @@ def main():
         tot = mean([v for v, cat, seen in rows.values() if keep(cat, seen)])
         per = [mean([v for v, cat, _ in rows.values() if cat == c]) for c in CATS]
         print(f"{arm:24s} {tot:7.4f} " + " ".join(f"{x:11.4f}" for x in per))
-    n = sum(1 for v, cat, seen in data["bm25"].values() if keep(cat, seen))
+    n = sum(1 for v, cat, seen in data[COMPARE[0][1]].values() if keep(cat, seen))
     print(f"\nquestions in total: {n}\n")
     print(f"{'comparison':48s} {'delta':>8s} {'95% CI (cluster)':>20s} {'convs +/-/=':>12s}  isolates")
     for arm, base, why in COMPARE:

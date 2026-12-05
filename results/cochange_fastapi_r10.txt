@@ -1,0 +1,21 @@
+metric r10 | subset all | category 5 excluded from totals
+
+arm                        total   multi-hop    temporal open-domain  single-hop adversarial
+hebb_direct               0.6044         nan         nan         nan         nan         nan
+freq                      0.3851         nan         nan         nan         nan         nan
+recent                    0.3079         nan         nan         nan         nan         nan
+hebb_spread               0.6069         nan         nan         nan         nan         nan
+hebb_direct_decay         0.6020         nan         nan         nan         nan         nan
+hebb_spread_decay         0.5961         nan         nan         nan         nan         nan
+
+questions in total: 1581
+
+comparison                                          delta     95% CI (cluster)  convs +/-/=  isolates
+hebb_direct - freq                                +0.2193 [+0.1812, +0.2638]*       41/0/0  learned co-use links vs popularity
+hebb_direct - recent                              +0.2966 [+0.2543, +0.3436]*       41/0/0  learned co-use links vs recency
+hebb_spread - hebb_direct                         +0.0024 [-0.0063, +0.0104]       21/19/1  spreading (3 hops) vs direct links
+hebb_direct_decay - hebb_direct                   -0.0025 [-0.0146, +0.0103]       19/19/3  decay (tau 30 days) vs none
+hebb_spread_decay - hebb_spread                   -0.0108 [-0.0245, +0.0021]       18/23/0  decay with spreading
+hebb_spread_decay - recent                        +0.2882 [+0.2523, +0.3274]*       41/0/0  full mechanism vs recency
+
+* = 95% CI excludes 0. A claim also needs most conversations to agree (+/-/= counts).

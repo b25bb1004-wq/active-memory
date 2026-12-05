@@ -56,7 +56,7 @@ struct Arm {
     name: &'static str,
     steps: usize,
     tau_days: f64, // 0 = no graph (popularity or recency arm)
-    kind: u8,      // 0 graph, 1 frequency, 2 recency
+    kind: u8,      // 0 graph, 1 frequency, 2 recency, 3 same directory (then recency)
 }
 
 const ARMS: &[Arm] = &[
@@ -71,6 +71,12 @@ const ARMS: &[Arm] = &[
         steps: 0,
         tau_days: 0.0,
         kind: 2,
+    },
+    Arm {
+        name: "same_dir",
+        steps: 0,
+        tau_days: 0.0,
+        kind: 3,
     },
     Arm {
         name: "hebb_direct",
@@ -97,6 +103,18 @@ const ARMS: &[Arm] = &[
         kind: 0,
     },
 ];
+
+/// Number of leading directory components two paths share (the file name itself not counted).
+fn shared_dirs(a: &str, b: &str) -> usize {
+    let (da, db) = (
+        a.rsplit_once('/').map_or("", |x| x.0),
+        b.rsplit_once('/').map_or("", |x| x.0),
+    );
+    da.split('/')
+        .zip(db.split('/'))
+        .take_while(|(x, y)| x == y && !x.is_empty())
+        .count()
+}
 
 fn run(name: &str, cs: &[Commit], arm: Arm) -> Result<Vec<serde_json::Value>> {
     let mut store = Store::open_in_memory()?;
@@ -140,10 +158,18 @@ fn run(name: &str, cs: &[Commit], arm: Arm) -> Result<Vec<serde_json::Value>> {
                     .map(|s| s.id)
                     .collect(),
                 k => {
-                    let mut all: Vec<(i64, i64)> = uses
+                    let cue_path = &path_of[&cue];
+                    let mut all: Vec<(i64, (usize, i64))> = uses
                         .iter()
                         .filter(|(id, _)| **id != cue)
-                        .map(|(&id, &(n, last))| (id, if k == 1 { n } else { last }))
+                        .map(|(&id, &(n, last))| {
+                            let key = match k {
+                                1 => (0, n),
+                                2 => (0, last),
+                                _ => (shared_dirs(cue_path, &path_of[&id]), last),
+                            };
+                            (id, key)
+                        })
                         .collect();
                     all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
                     all.into_iter().take(K).map(|x| x.0).collect()
@@ -220,4 +246,18 @@ fn main() -> Result<()> {
     }
     eprintln!("{} rows -> {out}", rows.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shared_dirs_counts_common_folders() {
+        assert_eq!(
+            super::shared_dirs("src/flask/app.py", "src/flask/cli.py"),
+            2
+        );
+        assert_eq!(super::shared_dirs("src/flask/app.py", "src/other/x.py"), 1);
+        assert_eq!(super::shared_dirs("a.py", "b.py"), 0);
+        assert_eq!(super::shared_dirs("src/a.py", "tests/a.py"), 0);
+    }
 }

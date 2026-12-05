@@ -26,6 +26,8 @@ COMPARE = [  # (arm, baseline, what it isolates)
 COMPARE_CC = [
     ("hebb_direct", "freq", "learned co-use links vs popularity"),
     ("hebb_direct", "recent", "learned co-use links vs recency"),
+    ("hebb_direct", "same_dir", "learned co-use links vs same folder"),
+    ("same_dir", "recent", "same folder vs recency"),
     ("hebb_spread", "hebb_direct", "spreading (3 hops) vs direct links"),
     ("hebb_direct_decay", "hebb_direct", "decay (tau 30 days) vs none"),
     ("hebb_spread_decay", "hebb_spread", "decay with spreading"),

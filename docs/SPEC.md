@@ -1,4 +1,4 @@
-# Active Memory: spec v1.1 (2026-12-05, after Gemini Neon's review in docs/reviews/neon_spec_2026-12-05_raw.md)
+# Active Memory: spec v1.2 (2026-12-05; v1.1 after Gemini Neon's review in docs/reviews/neon_spec_2026-12-05_raw.md, v1.2 additive spreading after the benchmark)
 
 ## What it is
 A desktop app (Windows first, Tauri v2) plus an MCP server that gives a person, and the AI tools they use, an **active memory**: when you open or search one memory, related memories "come to mind" on their own, the way one thought pulls up others.
@@ -40,7 +40,7 @@ The contract is the public surface of `crates/amem-core/src/lib.rs` (types, `Sto
 1. **Hebbian update** (`touch_at`): record the use; for each distinct other memory j used in the same session within `window_min` minutes (at most the last `window_uses` uses), update the `hebb` edge: `w = w_old * exp(-(now - last_at) / tau)`, then `w = w + eta * (1 - w)`, `count += 1`, `last_at = now`. Weights stay in (0, 1]. No self edges.
 2. **Effective weight** at time now: link edges `w_link * weight`; hebb edges `w_hebb * weight * exp(-(now - last_at)/tau)`. Edges of both kinds between the same pair add up.
 3. **Seeds** `a0`: open ids (1.0 each) and the top `seed_hits` FTS hits (`score / max_score`) are normalised separately, then mixed `beta_open * open + (1 - beta_open) * query` (beta_open 0.7), so one open note is not drowned by 20 hits.
-4. **Spreading** (personalised PageRank, `steps` iterations): `a = alpha * a0 + (1 - alpha) * P^T a`, where P is the effective weight matrix row-normalised over each node's neighbours. Nodes with no edges keep their mass (self-loop). Only the subgraph reachable within `steps` hops from the seeds is loaded.
+4. **Spreading** (v2, additive, ACT-R style; `steps` hops, `g = 1 - alpha`): `a = a0 + g P^T a0 + g^2 (P^T)^2 a0 + ...`, where P is the effective weight matrix row-normalised over each node's neighbours. Spreading only adds, so a memory never loses its own score by having links. Only the subgraph reachable within `steps` hops is loaded. v1 was personalised PageRank (`a = alpha a0 + (1 - alpha) P^T a`, edgeless nodes keep their mass); the LoCoMo benchmark showed it made used (linked) memories sink, so it remains only as the ablation `Params.conserve_mass` / `amem-bench --v1` (results/locomo_v1_ppr_r10.txt).
 5. **Output**: rank by `a` (optionally `a / degree^hub_penalty` for non-seeds; default 0, the benchmark decides). Drop `exclude_ids`, and all seeds if `exclude_seeds`. Reasons: up to two strongest direct edges from a seed (`linked`, `used_together` with count), `matches_search` for search seeds, else `via` the predecessor that sent the node the most mass.
 
 ## MCP server (amem-mcp)

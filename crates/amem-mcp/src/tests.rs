@@ -385,3 +385,13 @@ fn cli_db_flag_parsing() {
     assert!(crate::resolve_db_path(["--db".to_string()]).is_err());
     assert!(crate::resolve_db_path(["--unknown".to_string()]).is_err());
 }
+
+#[test]
+fn import_flag_is_split_from_db_args() {
+    let args = ["--import", "vault", "--db", "x.db"].map(String::from);
+    let (dir, rest) = crate::split_import(args).unwrap();
+    assert_eq!(dir.as_deref(), Some(std::path::Path::new("vault")));
+    assert_eq!(rest, ["--db", "x.db"]);
+    assert!(crate::split_import(["--import".to_string()]).is_err());
+    assert!(crate::split_import(["--import".to_string(), String::new()]).is_err());
+}

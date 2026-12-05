@@ -25,7 +25,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let Some(db_path) = resolve_db_path(std::env::args().skip(1))? else {
+    let (import_dir, rest) = split_import(std::env::args().skip(1))?;
+    let Some(db_path) = resolve_db_path(rest)? else {
         return Ok(());
     };
     if let Some(parent) = db_path.parent()
@@ -36,6 +37,18 @@ fn run() -> Result<()> {
     }
 
     let store = Store::open(&db_path)?;
+    if let Some(dir) = import_dir {
+        let r = store.import_markdown_dir(&dir)?;
+        eprintln!(
+            "amem-mcp: imported {}: {} added, {} updated, {} links, {} skipped",
+            dir.display(),
+            r.added,
+            r.updated,
+            r.links,
+            r.skipped
+        );
+        return Ok(());
+    }
     let mut server = Server::new(store);
     eprintln!("amem-mcp: serving {}", db_path.display());
 
@@ -75,6 +88,23 @@ fn run() -> Result<()> {
     Ok(())
 }
 
+/// Pull `--import <folder>` (re-import a markdown folder into the DB, then exit) out of the args.
+fn split_import(args: impl IntoIterator<Item = String>) -> Result<(Option<PathBuf>, Vec<String>)> {
+    let mut iter = args.into_iter();
+    let (mut dir, mut rest) = (None, Vec::new());
+    while let Some(arg) = iter.next() {
+        if arg == "--import" {
+            let Some(val) = iter.next().filter(|v| !v.is_empty()) else {
+                bail!("--import requires a folder");
+            };
+            dir = Some(PathBuf::from(val));
+        } else {
+            rest.push(arg);
+        }
+    }
+    Ok((dir, rest))
+}
+
 /// Resolve DB path from `--db <path>`, else `AMEM_DB`, else `amem_core::default_db_path()`.
 /// Returns `Ok(None)` after printing `--help` or `--version` to stderr.
 fn resolve_db_path(args: impl IntoIterator<Item = String>) -> Result<Option<PathBuf>> {
@@ -93,7 +123,7 @@ fn resolve_db_path(args: impl IntoIterator<Item = String>) -> Result<Option<Path
                 cli_db = Some(PathBuf::from(val));
             }
             "-h" | "--help" => {
-                eprintln!("Usage: amem-mcp [--db <path>]");
+                eprintln!("Usage: amem-mcp [--db <path>] [--import <folder>]");
                 return Ok(None);
             }
             "-V" | "--version" => {

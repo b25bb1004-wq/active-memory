@@ -87,9 +87,28 @@ fn activation_mass_is_conserved_and_spreads_along_a_chain() {
     for w in ids.windows(2) {
         s.link(w[0], w[1]).unwrap();
     }
+    let mut v1 = Store::open_in_memory().unwrap();
+    let v1_ids: Vec<i64> = (0..4)
+        .map(|i| v1.add(&format!("m{i}"), "x", None).unwrap())
+        .collect();
+    for w in v1_ids.windows(2) {
+        v1.link(w[0], w[1]).unwrap();
+    }
+    v1.set_params(Params {
+        conserve_mass: true,
+        ..Params::default()
+    });
+    let total: f64 = v1
+        .recall_at(&cue_open(&[v1_ids[0]]), 10, 0)
+        .unwrap()
+        .iter()
+        .map(|x| x.activation)
+        .sum();
+    assert!(
+        (total - 1.0).abs() < 1e-9,
+        "v1 PageRank conserves mass: {total}"
+    );
     let all = s.recall_at(&cue_open(&[ids[0]]), 10, 0).unwrap();
-    let total: f64 = all.iter().map(|x| x.activation).sum();
-    assert!((total - 1.0).abs() < 1e-9, "mass {total}");
     assert_eq!(all.len(), 4, "3 steps reach 3 hops");
     let act: HashMap<i64, f64> = all.iter().map(|x| (x.id, x.activation)).collect();
     assert!(act[&ids[1]] > act[&ids[2]] && act[&ids[2]] > act[&ids[3]]);
@@ -262,5 +281,49 @@ fn wikilink_parser() {
     assert_eq!(
         import::wikilinks("[[a]] [[b|x]] [[f/c#h]] [[d.md]] [[]] [[unclosed"),
         vec!["a", "b", "c", "d"]
+    );
+}
+
+#[test]
+fn linked_memories_never_lose_their_own_score() {
+    // The v1 flaw: an unlinked search hit kept all its mass, a linked one gave half away,
+    // so memories that had been used (and so had links) sank. Additive spreading fixes it.
+    let s = store();
+    let hit_linked = s.add("zebra one", "zebra", None).unwrap();
+    let hit_alone = s.add("zebra two", "zebra", None).unwrap();
+    let other = s.add("unrelated", "giraffe", None).unwrap();
+    s.link(hit_linked, other).unwrap();
+    let out = s
+        .recall_at(
+            &Cue {
+                query: Some("zebra".into()),
+                ..Default::default()
+            },
+            10,
+            0,
+        )
+        .unwrap();
+    let act: HashMap<i64, f64> = out.iter().map(|x| (x.id, x.activation)).collect();
+    assert!(act[&hit_linked] >= act[&hit_alone] - 1e-12, "{act:?}");
+    assert!(act[&other] > 0.0 && act[&other] < act[&hit_alone]);
+    let mut v1 = s;
+    v1.set_params(Params {
+        conserve_mass: true,
+        ..Params::default()
+    });
+    let out = v1
+        .recall_at(
+            &Cue {
+                query: Some("zebra".into()),
+                ..Default::default()
+            },
+            10,
+            0,
+        )
+        .unwrap();
+    let act: HashMap<i64, f64> = out.iter().map(|x| (x.id, x.activation)).collect();
+    assert!(
+        act[&hit_linked] < act[&hit_alone],
+        "the test must catch the v1 flaw: {act:?}"
     );
 }

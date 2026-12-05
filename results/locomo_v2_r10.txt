@@ -1,0 +1,53 @@
+metric r10 | subset all | category 5 excluded from totals
+
+arm                        total   multi-hop    temporal open-domain  single-hop adversarial
+bm25_adj                  0.6405      0.3148      0.6872      0.2467      0.7751      0.8016
+bm25                      0.5902      0.3312      0.6961      0.2927      0.6692      0.6984
+spread_adj                0.6406      0.3570      0.7133      0.3054      0.7447      0.7702
+hebb_self                 0.5874      0.3320      0.6952      0.3101      0.6624      0.6926
+spread_adj_hebb_self      0.6418      0.3627      0.7158      0.3130      0.7432      0.7670
+hebb_gold                 0.6021      0.3420      0.6981      0.3054      0.6852      0.7070
+freq_gold                 0.5982      0.3620      0.7065      0.3089      0.6678      0.7637
+spread_adj_hebb_gold      0.6429      0.3606      0.7155      0.3043      0.7470      0.7722
+
+questions in total: 1535
+
+comparison                                          delta     95% CI (cluster)  convs +/-/=  isolates
+bm25_adj - bm25                                   +0.0504 [+0.0313, +0.0726]*       10/0/0  trivial neighbour expansion
+spread_adj - bm25                                 +0.0505 [+0.0396, +0.0626]*       10/0/0  spreading over conversation structure
+spread_adj - bm25_adj                             +0.0001 [-0.0168, +0.0157]         7/3/0  spreading vs trivial expansion
+hebb_self - bm25                                  -0.0028 [-0.0084, +0.0023]         4/6/0  learned links, realistic feedback
+spread_adj_hebb_self - spread_adj                 +0.0011 [-0.0031, +0.0054]         4/5/1  learned links on top of structure, realistic
+hebb_gold - freq_gold                             +0.0039 [-0.0093, +0.0182]         5/5/0  pairwise links vs popularity (oracle feedback)
+freq_gold - bm25                                  +0.0080 [-0.0078, +0.0213]         8/2/0  popularity alone (oracle feedback)
+hebb_gold - bm25                                  +0.0119 [+0.0069, +0.0169]*       10/0/0  learned links, oracle upper bound
+spread_adj_hebb_gold - spread_adj                 +0.0023 [-0.0004, +0.0048]         6/2/2  learned links on top of structure, oracle
+
+* = 95% CI excludes 0. A claim also needs most conversations to agree (+/-/= counts).
+
+metric r10 | subset seen_pair | category 5 excluded from totals
+
+arm                        total   multi-hop    temporal open-domain  single-hop adversarial
+bm25_adj                  0.3526      0.3148      0.6872      0.2467      0.7751      0.8016
+bm25                      0.3782      0.3312      0.6961      0.2927      0.6692      0.6984
+spread_adj                0.3866      0.3570      0.7133      0.3054      0.7447      0.7702
+hebb_self                 0.3836      0.3320      0.6952      0.3101      0.6624      0.6926
+spread_adj_hebb_self      0.3879      0.3627      0.7158      0.3130      0.7432      0.7670
+hebb_gold                 0.4407      0.3420      0.6981      0.3054      0.6852      0.7070
+freq_gold                 0.4616      0.3620      0.7065      0.3089      0.6678      0.7637
+spread_adj_hebb_gold      0.3976      0.3606      0.7155      0.3043      0.7470      0.7722
+
+questions in total: 83
+
+comparison                                          delta     95% CI (cluster)  convs +/-/=  isolates
+bm25_adj - bm25                                   -0.0256 [-0.0685, +0.0283]         2/4/4  trivial neighbour expansion
+spread_adj - bm25                                 +0.0084 [-0.0027, +0.0246]         3/1/6  spreading over conversation structure
+spread_adj - bm25_adj                             +0.0341 [-0.0224, +0.0783]         5/2/3  spreading vs trivial expansion
+hebb_self - bm25                                  +0.0054 [-0.0070, +0.0172]         3/2/5  learned links, realistic feedback
+spread_adj_hebb_self - spread_adj                 +0.0012 [+0.0000, +0.0041]         2/0/8  learned links on top of structure, realistic
+hebb_gold - freq_gold                             -0.0209 [-0.0632, +0.0239]         3/5/2  pairwise links vs popularity (oracle feedback)
+freq_gold - bm25                                  +0.0834 [+0.0433, +0.1194]*        8/0/2  popularity alone (oracle feedback)
+hebb_gold - bm25                                  +0.0625 [+0.0269, +0.0939]*        6/1/3  learned links, oracle upper bound
+spread_adj_hebb_gold - spread_adj                 +0.0110 [+0.0002, +0.0225]*        4/0/6  learned links on top of structure, oracle
+
+* = 95% CI excludes 0. A claim also needs most conversations to agree (+/-/= counts).

@@ -23,30 +23,62 @@ impl Store {
         }
         let adj = self.load_adj(&seeds, p.steps, now)?;
 
-        // a = alpha * a0 + (1 - alpha) * P^T a, P row-normalised; isolated nodes keep their mass.
-        let mut a = seeds.clone();
         let mut best_pred: HashMap<i64, (i64, f64)> = HashMap::new();
-        for _ in 0..p.steps {
-            let mut next: Mass = seeds.iter().map(|(&n, &m)| (n, p.alpha * m)).collect();
-            for (&n, &m) in &a {
-                let spread = (1.0 - p.alpha) * m;
-                let edges = adj.get(&n).map(Vec::as_slice).unwrap_or(&[]);
-                let total: f64 = edges.iter().map(|e| e.weight).sum();
-                if total <= 0.0 {
-                    *next.entry(n).or_default() += spread;
-                    continue;
-                }
-                for e in edges {
-                    let c = spread * e.weight / total;
-                    *next.entry(e.other).or_default() += c;
-                    let best = best_pred.entry(e.other).or_insert((n, 0.0));
-                    if c > best.1 {
-                        *best = (n, c);
+        let mut credit = |to: i64, from: i64, c: f64| {
+            let best = best_pred.entry(to).or_insert((from, 0.0));
+            if c > best.1 {
+                *best = (from, c);
+            }
+        };
+        let a = if p.conserve_mass {
+            // v1, kept as an ablation: personalised PageRank, a = alpha*a0 + (1-alpha) P^T a.
+            // Flaw found by the benchmark: a node without edges keeps all its mass while a linked
+            // node passes some on, so previously used (linked) memories sink in the ranking.
+            let mut a = seeds.clone();
+            for _ in 0..p.steps {
+                let mut next: Mass = seeds.iter().map(|(&n, &m)| (n, p.alpha * m)).collect();
+                for (&n, &m) in &a {
+                    let spread = (1.0 - p.alpha) * m;
+                    let edges = adj.get(&n).map(Vec::as_slice).unwrap_or(&[]);
+                    let total: f64 = edges.iter().map(|e| e.weight).sum();
+                    if total <= 0.0 {
+                        *next.entry(n).or_default() += spread;
+                        continue;
+                    }
+                    for e in edges {
+                        let c = spread * e.weight / total;
+                        *next.entry(e.other).or_default() += c;
+                        credit(e.other, n, c);
                     }
                 }
+                a = next;
             }
-            a = next;
-        }
+            a
+        } else {
+            // Default, ACT-R style: activation = own match + what spreads in from neighbours
+            // (truncated Katz: a = a0 + g P^T a0 + g^2 (P^T)^2 a0 + ..., g = 1 - alpha). Spreading
+            // only ever adds, so having links never costs a memory its own score.
+            let g = 1.0 - p.alpha;
+            let mut a = seeds.clone();
+            let mut wave = seeds.clone();
+            for _ in 0..p.steps {
+                let mut next: Mass = HashMap::new();
+                for (&n, &m) in &wave {
+                    let edges = adj.get(&n).map(Vec::as_slice).unwrap_or(&[]);
+                    let total: f64 = edges.iter().map(|e| e.weight).sum();
+                    for e in edges.iter().filter(|_| total > 0.0) {
+                        let c = g * m * e.weight / total;
+                        *next.entry(e.other).or_default() += c;
+                        credit(e.other, n, c);
+                    }
+                }
+                for (&n, &m) in &next {
+                    *a.entry(n).or_default() += m;
+                }
+                wave = next;
+            }
+            a
+        };
 
         let mut ranked: Vec<(i64, f64, f64)> = Vec::new(); // (id, activation, rank score)
         for (&id, &act) in &a {

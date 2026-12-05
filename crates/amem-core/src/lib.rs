@@ -117,7 +117,7 @@ pub struct Params {
     pub window_min: f64,
     /// ...looking back at most this many uses.
     pub window_uses: usize,
-    /// PageRank restart probability (how strongly activation stays at the seeds).
+    /// Spreading strength is 1 - alpha per hop (v1: PageRank restart probability).
     pub alpha: f64,
     /// Spreading iterations (= hops).
     pub steps: usize,
@@ -127,8 +127,11 @@ pub struct Params {
     pub seed_hits: usize,
     /// Share of seed mass given to open memories when a query is also present.
     pub beta_open: f64,
-    /// Rank spread nodes by activation / degree^hub_penalty (0 = plain PageRank).
+    /// Rank spread nodes by activation / degree^hub_penalty (0 = off).
     pub hub_penalty: f64,
+    /// false (default): additive spreading, a = a0 + g P^T a0 + ... (g = 1 - alpha).
+    /// true: v1 personalised PageRank, kept only as a benchmark ablation (see recall.rs).
+    pub conserve_mass: bool,
 }
 
 impl Default for Params {
@@ -145,6 +148,7 @@ impl Default for Params {
             seed_hits: 20,
             beta_open: 0.7,
             hub_penalty: 0.0,
+            conserve_mass: false,
         }
     }
 }

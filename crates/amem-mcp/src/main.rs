@@ -1,0 +1,125 @@
+//! amem-mcp: stdio MCP server for Active Memory.
+
+mod protocol;
+mod server;
+mod tools;
+
+#[cfg(test)]
+mod tests;
+
+use amem_core::Store;
+use anyhow::{Context, Result, bail};
+use server::Server;
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("amem-mcp: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
+    let Some(db_path) = resolve_db_path(std::env::args().skip(1))? else {
+        return Ok(());
+    };
+    if let Some(parent) = db_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
+    }
+
+    let store = Store::open(&db_path)?;
+    let mut server = Server::new(store);
+    eprintln!("amem-mcp: serving {}", db_path.display());
+
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut reader = io::BufReader::new(stdin.lock());
+    let mut writer = stdout.lock();
+    let mut buf = Vec::new();
+
+    loop {
+        buf.clear();
+        let read = reader
+            .read_until(b'\n', &mut buf)
+            .context("reading stdin")?;
+        if read == 0 {
+            break;
+        }
+        let reply = match std::str::from_utf8(&buf) {
+            Ok(line) => server.handle_line(line),
+            Err(err) => Some(protocol::err_response(
+                serde_json::Value::Null,
+                protocol::PARSE_ERROR,
+                format!("Parse error: invalid UTF-8 ({err})"),
+            )),
+        };
+        if let Some(reply) = reply {
+            let encoded = serde_json::to_string(&reply).context("serializing reply")?;
+            if let Err(err) = writeln!(writer, "{encoded}").and_then(|()| writer.flush()) {
+                if err.kind() == io::ErrorKind::BrokenPipe {
+                    break;
+                }
+                return Err(err).context("writing stdout");
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Resolve DB path from `--db <path>`, else `AMEM_DB`, else `amem_core::default_db_path()`.
+/// Returns `Ok(None)` after printing `--help` or `--version` to stderr.
+fn resolve_db_path(args: impl IntoIterator<Item = String>) -> Result<Option<PathBuf>> {
+    let mut iter = args.into_iter();
+    let mut cli_db: Option<PathBuf> = None;
+
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--db" => {
+                let Some(val) = iter.next() else {
+                    bail!("--db requires a path");
+                };
+                if val.is_empty() {
+                    bail!("--db path cannot be empty");
+                }
+                cli_db = Some(PathBuf::from(val));
+            }
+            "-h" | "--help" => {
+                eprintln!("Usage: amem-mcp [--db <path>]");
+                return Ok(None);
+            }
+            "-V" | "--version" => {
+                eprintln!("amem-mcp {}", env!("CARGO_PKG_VERSION"));
+                return Ok(None);
+            }
+            _ => {
+                if let Some(val) = arg.strip_prefix("--db=") {
+                    if val.is_empty() {
+                        bail!("--db path cannot be empty");
+                    }
+                    cli_db = Some(PathBuf::from(val));
+                } else {
+                    bail!("unknown argument: {arg}");
+                }
+            }
+        }
+    }
+
+    if let Some(path) = cli_db {
+        return Ok(Some(path));
+    }
+    if let Some(env_path) = std::env::var_os("AMEM_DB")
+        && !env_path.is_empty()
+    {
+        return Ok(Some(PathBuf::from(env_path)));
+    }
+    Ok(Some(amem_core::default_db_path()?))
+}

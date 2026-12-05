@@ -864,7 +864,16 @@ function closeEditor(): void {
   void refreshRecall();
 }
 
-async function saveCurrentMemory(): Promise<boolean> {
+// One save at a time: a second Ctrl+S or click while the first is in flight would otherwise add a new draft twice.
+let saveInFlight: Promise<boolean> | null = null;
+function saveCurrentMemory(): Promise<boolean> {
+  saveInFlight ??= saveCurrentMemoryNow().finally(() => {
+    saveInFlight = null;
+  });
+  return saveInFlight;
+}
+
+async function saveCurrentMemoryNow(): Promise<boolean> {
   if (!isEditorOpen()) return false;
   const title = dom.editorTitle.value;
   const body = dom.editorBody.value;

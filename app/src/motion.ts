@@ -155,3 +155,52 @@ export function safeAnimate(
   }
   return el.animate(keyframes, options);
 }
+
+export interface RectLike {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface FlipTransform {
+  dx: number;
+  dy: number;
+  sx: number;
+  sy: number;
+  transform: string;
+}
+
+/**
+ * Computes the FLIP CSS transform that maps an element laid out at `to` visually onto `from`
+ * around a centered transform-origin (`50% 50%`).
+ */
+export function flipTransform(from: RectLike, to: RectLike): FlipTransform {
+  const toW = Number.isFinite(to.width) && to.width > 0 ? to.width : 1;
+  const toH = Number.isFinite(to.height) && to.height > 0 ? to.height : 1;
+  const fromW = Number.isFinite(from.width) && from.width > 0 ? from.width : toW;
+  const fromH = Number.isFinite(from.height) && from.height > 0 ? from.height : toH;
+
+  const fromLeft = Number.isFinite(from.left) ? from.left : 0;
+  const fromTop = Number.isFinite(from.top) ? from.top : 0;
+  const toLeft = Number.isFinite(to.left) ? to.left : 0;
+  const toTop = Number.isFinite(to.top) ? to.top : 0;
+
+  const dx = fromLeft + fromW / 2 - (toLeft + toW / 2);
+  const dy = fromTop + fromH / 2 - (toTop + toH / 2);
+  const sx = fromW / toW;
+  const sy = fromH / toH;
+
+  const fmt = (n: number, digits: number): string => {
+    const fixed = Number(n.toFixed(digits));
+    return (Object.is(fixed, -0) ? 0 : fixed).toFixed(digits);
+  };
+
+  return {
+    dx,
+    dy,
+    sx,
+    sy,
+    transform: `translate(${fmt(dx, 2)}px, ${fmt(dy, 2)}px) scale(${fmt(sx, 4)}, ${fmt(sy, 4)})`,
+  };
+}

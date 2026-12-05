@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  flipTransform,
   motionOK,
   SPRING_GENTLE,
   SPRING_SMOOTH,
@@ -109,4 +110,56 @@ test("motionOK reflects prefers-reduced-motion media query", () => {
       globalThis.window = prevWindow;
     }
   }
+});
+
+test("flipTransform maps panel rect back onto search capsule rect around center", () => {
+  const from = { left: 420, top: 10, width: 440, height: 38 };
+  const to = { left: 320, top: 88, width: 640, height: 420 };
+  const result = flipTransform(from, to);
+
+  // Applying translate(dx, dy) scale(sx, sy) with center transform-origin must recover `from`.
+  const toCx = to.left + to.width / 2;
+  const toCy = to.top + to.height / 2;
+  const mappedLeft = toCx + result.dx - (to.width * result.sx) / 2;
+  const mappedTop = toCy + result.dy - (to.height * result.sy) / 2;
+  const mappedWidth = to.width * result.sx;
+  const mappedHeight = to.height * result.sy;
+
+  assert.ok(Math.abs(mappedLeft - from.left) < 1e-6);
+  assert.ok(Math.abs(mappedTop - from.top) < 1e-6);
+  assert.ok(Math.abs(mappedWidth - from.width) < 1e-6);
+  assert.ok(Math.abs(mappedHeight - from.height) < 1e-6);
+  assert.equal(result.dx, 0);
+  assert.equal(result.dy, -269);
+  assert.ok(Math.abs(result.sx - 440 / 640) < 1e-9);
+  assert.ok(Math.abs(result.sy - 38 / 420) < 1e-9);
+  assert.equal(result.transform, "translate(0.00px, -269.00px) scale(0.6875, 0.0905)");
+});
+
+test("flipTransform produces identity for identical rects and guards degenerate inputs", () => {
+  const rect = { left: 100, top: 50, width: 300, height: 200 };
+  const id = flipTransform(rect, rect);
+  assert.equal(id.dx, 0);
+  assert.equal(id.dy, 0);
+  assert.equal(id.sx, 1);
+  assert.equal(id.sy, 1);
+  assert.equal(id.transform, "translate(0.00px, 0.00px) scale(1.0000, 1.0000)");
+
+  const offset = flipTransform(
+    { left: 20, top: 12, width: 120, height: 36 },
+    { left: 200, top: 140, width: 480, height: 360 },
+  );
+  assert.equal(offset.dx, 80 - 440);
+  assert.equal(offset.dy, 30 - 320);
+  assert.equal(offset.sx, 0.25);
+  assert.equal(offset.sy, 0.1);
+
+  const degenerate = flipTransform(
+    { left: 0, top: 0, width: 0, height: -5 },
+    { left: 0, top: 0, width: 0, height: 0 },
+  );
+  assert.ok(Number.isFinite(degenerate.dx));
+  assert.ok(Number.isFinite(degenerate.dy));
+  assert.ok(Number.isFinite(degenerate.sx));
+  assert.ok(Number.isFinite(degenerate.sy));
 });

@@ -25,6 +25,7 @@ import { createIcon, type IconName } from "./icons";
 import { plainSnippet, renderMarkdown } from "./markdown";
 import {
   EASE_OUT,
+  flipTransform,
   motionOK,
   safeAnimate,
   SPRING_GENTLE,
@@ -198,7 +199,13 @@ let graphSeq = 0;
 let previewTarget: HTMLButtonElement | null = null;
 let lastPillGeom: { top: number; height: number } | null = null;
 let activePillAnim: Animation | null = null;
+let lastSegmentedGeom: { left: number; width: number } | null = null;
+let segmentedThumbAnim: Animation | null = null;
 let activeToastAnim: Animation | null = null;
+let paletteBackdropAnim: Animation | null = null;
+let palettePanelAnim: Animation | null = null;
+let paletteBodyAnim: Animation | null = null;
+let paletteCloseSeq = 0;
 let lastAddedTrailId: number | null = null;
 let lastRecallContextKey = "";
 let lastRecallBarPct = new Map<number, number>();
@@ -297,6 +304,8 @@ const dom = {
   connectionsEmpty: byId<HTMLElement>("connections-empty"),
 
   graphView: byId<HTMLElement>("graph-view"),
+  graphScopeSegmented: byId<HTMLElement>("graph-scope-segmented"),
+  graphScopeThumb: byId<HTMLElement>("graph-scope-thumb"),
   btnGraphAround: byId<HTMLButtonElement>("btn-graph-around"),
   btnGraphMostUsed: byId<HTMLButtonElement>("btn-graph-most-used"),
   graphMeta: byId<HTMLElement>("graph-meta"),
@@ -1060,6 +1069,7 @@ function renderEditorShell(): void {
   }
 
   dom.graphView.hidden = true;
+  lastSegmentedGeom = null;
   const open = isEditorOpen();
   dom.emptyState.hidden = open;
   dom.editorView.hidden = !open;
@@ -1305,20 +1315,20 @@ function setCrossHover(memoryId: number | null): void {
   }
 }
 
-function createMetalDefs(gradientId: string): SVGDefsElement {
+function createGlassBeadDefs(gradientId: string): SVGDefsElement {
   const defs = document.createElementNS(SVG_NS, "defs");
   const grad = document.createElementNS(SVG_NS, "radialGradient");
   grad.setAttribute("id", gradientId);
-  grad.setAttribute("cx", "34%");
-  grad.setAttribute("cy", "28%");
-  grad.setAttribute("r", "72%");
-  grad.setAttribute("fx", "30%");
-  grad.setAttribute("fy", "24%");
+  grad.setAttribute("cx", "38%");
+  grad.setAttribute("cy", "32%");
+  grad.setAttribute("r", "68%");
+  grad.setAttribute("fx", "34%");
+  grad.setAttribute("fy", "28%");
 
   const stops: ReadonlyArray<[string, string]> = [
-    ["metal-stop-hi", "0%"],
-    ["metal-stop-mid", "54%"],
-    ["metal-stop-lo", "100%"],
+    ["bead-stop-hi", "0%"],
+    ["bead-stop-mid", "56%"],
+    ["bead-stop-lo", "100%"],
   ];
   for (const [cls, offset] of stops) {
     const stop = document.createElementNS(SVG_NS, "stop");
@@ -1328,6 +1338,15 @@ function createMetalDefs(gradientId: string): SVGDefsElement {
   }
   defs.appendChild(grad);
   return defs;
+}
+
+function createBeadSpecularDot(radius: number, className: string): SVGCircleElement {
+  const spec = document.createElementNS(SVG_NS, "circle");
+  spec.setAttribute("class", className);
+  spec.setAttribute("cx", (-radius * 0.34).toFixed(2));
+  spec.setAttribute("cy", (-radius * 0.34).toFixed(2));
+  spec.setAttribute("r", Math.max(1.2, radius * 0.26).toFixed(2));
+  return spec;
 }
 
 function renderMiniGraph(options: {
@@ -1452,13 +1471,22 @@ function renderMiniGraph(options: {
     const inner = document.createElementNS(SVG_NS, "g");
     inner.setAttribute("class", "mini-node-inner");
 
+    const ring = document.createElementNS(SVG_NS, "circle");
+    ring.setAttribute("class", "mini-node-ring");
+    ring.setAttribute("cx", "0");
+    ring.setAttribute("cy", "0");
+    ring.setAttribute("r", (node.radius + 2.6).toFixed(1));
+    inner.appendChild(ring);
+
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("class", "mini-node-dot");
-    dot.setAttribute("fill", "url(#mini-node-metal)");
+    dot.setAttribute("fill", "url(#mini-node-bead)");
     dot.setAttribute("cx", "0");
     dot.setAttribute("cy", "0");
     dot.setAttribute("r", node.radius.toFixed(1));
     inner.appendChild(dot);
+
+    inner.appendChild(createBeadSpecularDot(node.radius, "mini-node-spec"));
 
     const label = document.createElementNS(SVG_NS, "text");
     label.setAttribute("class", "mini-node-label");
@@ -1533,11 +1561,12 @@ function renderMiniGraph(options: {
 
   const centerDot = document.createElementNS(SVG_NS, "circle");
   centerDot.setAttribute("class", "mini-node-center-dot");
-  centerDot.setAttribute("fill", "url(#mini-node-metal)");
+  centerDot.setAttribute("fill", "url(#mini-node-bead)");
   centerDot.setAttribute("cx", "0");
   centerDot.setAttribute("cy", "0");
   centerDot.setAttribute("r", "7.5");
   centerG.appendChild(centerDot);
+  centerG.appendChild(createBeadSpecularDot(7.5, "mini-node-spec"));
 
   const centerLabel = document.createElementNS(SVG_NS, "text");
   centerLabel.setAttribute("class", "mini-node-label mini-node-label-center");
@@ -1548,7 +1577,7 @@ function renderMiniGraph(options: {
   centerG.appendChild(centerLabel);
 
   nodesGroup.appendChild(centerG);
-  const defs = createMetalDefs("mini-node-metal");
+  const defs = createGlassBeadDefs("mini-node-bead");
   dom.miniGraphSvg.replaceChildren(defs, edgesGroup, pulsesGroup, nodesGroup);
 }
 
@@ -2509,9 +2538,22 @@ function schedulePaletteSearch(): void {
   }, PALETTE_SEARCH_DEBOUNCE_MS);
 }
 
+function cancelPaletteAnims(): void {
+  paletteBackdropAnim?.cancel();
+  palettePanelAnim?.cancel();
+  paletteBodyAnim?.cancel();
+  paletteBackdropAnim = null;
+  palettePanelAnim = null;
+  paletteBodyAnim = null;
+}
+
 function openCommandPalette(trigger?: HTMLElement | null): void {
   if (!dom.connectModal.hidden) return;
   hideWikilinkPreview();
+
+  paletteCloseSeq += 1;
+  cancelPaletteAnims();
+  dom.commandPalette.classList.remove("is-closing");
 
   if (state.paletteOpen) {
     dom.paletteInput.focus();
@@ -2519,6 +2561,7 @@ function openCommandPalette(trigger?: HTMLElement | null): void {
     return;
   }
 
+  const fromRect = dom.btnCommandPalette.getBoundingClientRect();
   state.lastPaletteTrigger =
     trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   state.paletteOpen = true;
@@ -2528,21 +2571,38 @@ function openCommandPalette(trigger?: HTMLElement | null): void {
   dom.paletteInput.value = "";
   dom.commandPalette.hidden = false;
   renderPaletteResults();
+  const toRect = dom.palettePanel.getBoundingClientRect();
+  dom.btnCommandPalette.classList.add("is-morph-hidden");
   dom.paletteInput.focus();
 
-  if (motionOK()) {
-    safeAnimate(dom.commandPalette, [{ opacity: 0 }, { opacity: 1 }], {
-      duration: 150,
+  if (motionOK() && fromRect.width > 0 && toRect.width > 0) {
+    const flip = flipTransform(fromRect, toRect);
+    paletteBackdropAnim = safeAnimate(dom.commandPalette, [{ opacity: 0 }, { opacity: 1 }], {
+      duration: 220,
       easing: EASE_OUT,
     });
-    safeAnimate(
+    palettePanelAnim = safeAnimate(
       dom.palettePanel,
       [
-        { opacity: 0, transform: "translateY(-8px) scale(0.98)" },
-        { opacity: 1, transform: "translateY(0) scale(1)" },
+        {
+          transform: flip.transform,
+          borderRadius: "64px",
+          opacity: 0.72,
+        },
+        {
+          transform: "translate(0px, 0px) scale(1, 1)",
+          borderRadius: "22px",
+          opacity: 1,
+        },
       ],
-      { duration: 190, easing: SPRING_SNAPPY },
+      { duration: 320, easing: SPRING_SMOOTH },
     );
+    paletteBodyAnim = safeAnimate(dom.paletteResults, [{ opacity: 0 }, { opacity: 1 }], {
+      duration: 180,
+      delay: 60,
+      easing: EASE_OUT,
+      fill: "backwards",
+    });
   }
 }
 
@@ -2554,12 +2614,72 @@ function closeCommandPalette(restoreFocus = true): void {
   }
   paletteSearchSeq += 1;
   state.paletteOpen = false;
-  dom.commandPalette.hidden = true;
   dom.paletteInput.removeAttribute("aria-activedescendant");
   const trigger = state.lastPaletteTrigger;
   state.lastPaletteTrigger = null;
+
+  cancelPaletteAnims();
+
+  const fromRect = dom.btnCommandPalette.getBoundingClientRect();
+  const toRect = dom.palettePanel.getBoundingClientRect();
+
+  if (!motionOK() || fromRect.width <= 0 || toRect.width <= 0) {
+    dom.commandPalette.classList.remove("is-closing");
+    dom.commandPalette.hidden = true;
+    dom.btnCommandPalette.classList.remove("is-morph-hidden");
+    if (restoreFocus && trigger && trigger.isConnected) {
+      trigger.focus();
+    }
+    return;
+  }
+
   if (restoreFocus && trigger && trigger.isConnected) {
     trigger.focus();
+  }
+
+  const closeSeq = ++paletteCloseSeq;
+  const flip = flipTransform(fromRect, toRect);
+  dom.commandPalette.classList.add("is-closing");
+
+  paletteBackdropAnim = safeAnimate(dom.commandPalette, [{ opacity: 1 }, { opacity: 0 }], {
+    duration: 220,
+    easing: EASE_OUT,
+    fill: "forwards",
+  });
+  paletteBodyAnim = safeAnimate(dom.paletteResults, [{ opacity: 1 }, { opacity: 0 }], {
+    duration: 120,
+    easing: EASE_OUT,
+    fill: "forwards",
+  });
+  palettePanelAnim = safeAnimate(
+    dom.palettePanel,
+    [
+      {
+        transform: "translate(0px, 0px) scale(1, 1)",
+        borderRadius: "22px",
+        opacity: 1,
+      },
+      {
+        transform: flip.transform,
+        borderRadius: "64px",
+        opacity: 0.25,
+      },
+    ],
+    { duration: 300, easing: SPRING_SMOOTH, fill: "forwards" },
+  );
+
+  const finishClose = () => {
+    if (closeSeq !== paletteCloseSeq || state.paletteOpen) return;
+    dom.commandPalette.hidden = true;
+    dom.commandPalette.classList.remove("is-closing");
+    dom.btnCommandPalette.classList.remove("is-morph-hidden");
+    cancelPaletteAnims();
+  };
+
+  if (palettePanelAnim) {
+    void palettePanelAnim.finished.then(finishClose, finishClose);
+  } else {
+    finishClose();
   }
 }
 
@@ -2692,11 +2812,54 @@ function activeGraphFocusId(): number | null {
   return state.graphFocusId ?? state.openMemory?.id ?? null;
 }
 
-function updateGraphScopeButtons(): void {
+function updateSegmentedThumb(animate: boolean): void {
+  if (dom.graphView.hidden) {
+    lastSegmentedGeom = null;
+    return;
+  }
+  const activeBtn = state.graphScope === "around" ? dom.btnGraphAround : dom.btnGraphMostUsed;
+  const containerRect = dom.graphScopeSegmented.getBoundingClientRect();
+  const btnRect = activeBtn.getBoundingClientRect();
+  if (btnRect.width <= 0 || containerRect.width <= 0) {
+    return;
+  }
+
+  const left = btnRect.left - containerRect.left;
+  const width = btnRect.width;
+
+  dom.graphScopeThumb.hidden = false;
+  dom.graphScopeThumb.style.width = `${width.toFixed(1)}px`;
+  dom.graphScopeThumb.style.transform = `translateX(${left.toFixed(1)}px)`;
+
+  if (animate && motionOK() && lastSegmentedGeom) {
+    const moved =
+      Math.abs(lastSegmentedGeom.left - left) > 0.5 ||
+      Math.abs(lastSegmentedGeom.width - width) > 0.5;
+    if (moved) {
+      segmentedThumbAnim?.cancel();
+      const scaleX = lastSegmentedGeom.width / width;
+      segmentedThumbAnim = safeAnimate(
+        dom.graphScopeThumb,
+        [
+          {
+            transform: `translateX(${lastSegmentedGeom.left.toFixed(1)}px) scaleX(${scaleX.toFixed(4)})`,
+          },
+          { transform: `translateX(${left.toFixed(1)}px) scaleX(1)` },
+        ],
+        { duration: 280, easing: SPRING_SNAPPY },
+      );
+    }
+  }
+
+  lastSegmentedGeom = { left, width };
+}
+
+function updateGraphScopeButtons(animate = false): void {
   const hasFocusTarget = (state.graphFocusId ?? state.openMemory?.id ?? null) !== null;
   dom.btnGraphAround.disabled = !hasFocusTarget;
   dom.btnGraphAround.setAttribute("aria-pressed", String(state.graphScope === "around"));
   dom.btnGraphMostUsed.setAttribute("aria-pressed", String(state.graphScope === "most_used"));
+  updateSegmentedThumb(animate);
 }
 
 function syncGraphHighlight(): void {
@@ -2928,11 +3091,12 @@ function renderGraphSvg(): void {
 
     const circle = document.createElementNS(SVG_NS, "circle");
     circle.setAttribute("class", "graph-node-dot");
-    circle.setAttribute("fill", "url(#graph-node-metal)");
+    circle.setAttribute("fill", "url(#graph-node-bead)");
     circle.setAttribute("cx", "0");
     circle.setAttribute("cy", "0");
     circle.setAttribute("r", node.radius.toFixed(2));
     inner.appendChild(circle);
+    inner.appendChild(createBeadSpecularDot(node.radius, "graph-node-spec"));
     g.appendChild(inner);
 
     const labelWrap = document.createElementNS(SVG_NS, "g");
@@ -2977,6 +3141,7 @@ function renderGraphSvg(): void {
       if (e.shiftKey) {
         state.graphFocusId = node.id;
         state.graphScope = "around";
+        updateGraphScopeButtons(true);
         void refreshGraph(false);
       } else {
         guardUnsaved(() => void openMemoryById(node.id));
@@ -2989,6 +3154,7 @@ function renderGraphSvg(): void {
         if (e.shiftKey) {
           state.graphFocusId = node.id;
           state.graphScope = "around";
+          updateGraphScopeButtons(true);
           void refreshGraph(false);
         } else {
           guardUnsaved(() => void openMemoryById(node.id));
@@ -3073,12 +3239,14 @@ function enterGraphMode(): void {
     state.graphScope = "most_used";
   }
   renderEditorShell();
+  updateGraphScopeButtons(false);
   void refreshGraph(false);
 }
 
 function exitGraphMode(): void {
   state.graphOpen = false;
   panState = null;
+  lastSegmentedGeom = null;
   dom.graphSvg.classList.remove("is-panning");
   renderEditorShell();
   if (state.openMemory && !state.markedUsedForOpen) {
@@ -3394,11 +3562,13 @@ function wireGraphEvents(): void {
     if (target === null) return;
     state.graphFocusId = target;
     state.graphScope = "around";
+    updateGraphScopeButtons(true);
     void refreshGraph(false);
   });
 
   dom.btnGraphMostUsed.addEventListener("click", () => {
     state.graphScope = "most_used";
+    updateGraphScopeButtons(true);
     void refreshGraph(false);
   });
 
@@ -3503,6 +3673,49 @@ function wireWikilinkPreviewEvents(): void {
   dom.editorScroll.addEventListener("scroll", hideWikilinkPreview, { passive: true });
 }
 
+const INTERACTIVE_GLASS_SELECTOR =
+  ".btn, .command-trigger, .toolbar-capsule, .topbar-icon-btn, .icon-btn, .suggestion-card, .action-card, .memory-row, .conn-row, .trail-chip, .segmented-btn, .palette-item, .link-candidate-btn";
+
+function wireInteractiveGlassPointer(): void {
+  let rafId: number | null = null;
+  let pending: { target: HTMLElement; clientX: number; clientY: number } | null = null;
+
+  const setPointerVars = (el: HTMLElement, clientX: number, clientY: number): void => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, clientY - rect.top));
+    el.style.setProperty("--mx", `${x.toFixed(1)}px`);
+    el.style.setProperty("--my", `${y.toFixed(1)}px`);
+  };
+
+  const flush = (): void => {
+    rafId = null;
+    const job = pending;
+    pending = null;
+    if (!job || !job.target.isConnected) return;
+    setPointerVars(job.target, job.clientX, job.clientY);
+    const parentCapsule = job.target.parentElement?.closest<HTMLElement>(".toolbar-capsule");
+    if (parentCapsule && parentCapsule !== job.target) {
+      setPointerVars(parentCapsule, job.clientX, job.clientY);
+    }
+  };
+
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      if (!motionOK()) return;
+      const target = (e.target as Element | null)?.closest<HTMLElement>(INTERACTIVE_GLASS_SELECTOR);
+      if (!target) return;
+      pending = { target, clientX: e.clientX, clientY: e.clientY };
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flush);
+      }
+    },
+    { passive: true },
+  );
+}
+
 function wireEvents(): void {
   dom.btnNew.addEventListener("click", () => guardUnsaved(() => startNewDraft()));
   dom.emptyNew.addEventListener("click", () => startNewDraft());
@@ -3601,6 +3814,7 @@ function wireEvents(): void {
   });
   dom.linkSearch.addEventListener("input", renderLinkCandidates);
 
+  wireInteractiveGlassPointer();
   wirePaletteEvents();
   wireWikilinkPreviewEvents();
   wireGraphEvents();
@@ -3609,6 +3823,7 @@ function wireEvents(): void {
   window.addEventListener("resize", () => {
     hideWikilinkPreview();
     updateMemoryActivePill(false);
+    updateSegmentedThumb(false);
     if (!dom.miniGraphWrap.hidden) {
       renderMiniGraph({ animatePulse: false });
     }
@@ -3629,6 +3844,7 @@ function wireEvents(): void {
 }
 
 async function init(): Promise<void> {
+  document.documentElement.style.setProperty("--spring-snappy", SPRING_SNAPPY);
   mountStaticIcons();
   wireEvents();
 

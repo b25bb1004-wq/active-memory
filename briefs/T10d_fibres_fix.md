@@ -1,0 +1,11 @@
+# Task T10d for Gemini Neon: make the fibres visible and cheap (retry of T10c, everything else passed)
+
+Read `AGENTS.md` first. Files you may edit: `app/src/fibres.ts`, `app/src/styles.css`, `app/src/main.ts`, `app/tests/fibres.test.mjs`. No new dependencies. Every shell command in the foreground. Read and write only files inside this repo.
+
+Claude ran T10c in the real app. What passed: canvas changes frame to frame, the palette toggle and `amem.bgMotion`, `data-running` false under reduced motion, unit tests. Two defects:
+
+1. **Nearly invisible.** At 5 to 9 percent white behind `blur(28px)` glass, the fibres vanish behind the panes; only faint curves show in the top bar area. The operator asked for a visible "hint of white". Change: dark fibres white at 14 to 22 percent, line width 0.8 to 1.8 px, signals white at about 75 percent with their tail; light theme graphite at 16 to 24 percent. Panes: `backdrop-filter: blur(14px) saturate(140%)` (was 28px) and dark glass alpha .50 (was .58), light glass .58 (was .64), so the fibres read as soft moving lines behind the glass. Text must stay at least 4.5:1: if any muted text drops below, darken (dark theme) or deepen (light theme) that text token rather than raising the glass alpha back.
+
+2. **Too expensive.** Idle CPU with fibres on is 11.7 percent of one core versus 0.2 percent with them off (A/B, same window, 1280×820, summed over the app and its WebView2 processes). Causes: a full-window canvas at `devicePixelRatio` up to 1.5 redrawn 30 times a second, and each redraw makes the compositor re-run the 28px backdrop blur over three large panes. Changes: cap at 20 frames per second; render the canvas backing store at 0.75 of the CSS size regardless of devicePixelRatio (fibres are soft and sit behind glass; CSS scales it up); keep the 14px blur from item 1; draw all fibres of one style in one path with a single `stroke()` per style per frame; draw signal glows with a pre-rendered sprite (`drawImage` of a small offscreen radial-gradient canvas) instead of per-frame gradients. Target: at most 4 percent of one core idle with fibres on, measured the same way.
+
+Done means: `tools/suit.cmd apptest` and `tools/suit.cmd app` pass. Report at most 10 lines. Claude will rerun the A/B CPU measurement and screenshots.
